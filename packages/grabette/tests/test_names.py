@@ -7,7 +7,10 @@
 3. Finger convention: both joints range [0, pi/2] and close with positive
    angles (the recorded angle convention, so no sign flip anywhere).
 4. No code spells a model name: quoted literals of registry names or of the
-   retired pre-prefix names only appear in names.py.
+   retired pre-prefix names only appear in names.py. Bare base names
+   ("dcam_left", "proximal", ...) are NOT guarded: they double as stream and
+   angle-sensor names. A bare base name used as a model name would slip
+   through (e.g. viewer.html driving 'proximal' without SIDE_PREFIX).
 """
 from __future__ import annotations
 

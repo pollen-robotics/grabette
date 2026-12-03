@@ -23,7 +23,8 @@ convention (meters, radians). `frames_in_parent[X]` is the pose of frame X
 expressed in the root link `parent_link`, i.e. p_parent = T @ p_X.
 
 Format 1 (episodes recorded before the side prefixes) stored unprefixed
-names; `read_frames_payload()` reads both formats into format 2.
+names; `read_frames_payload()` reads both formats into format 2 (format-1
+OAK depth-camera entries are kept under "legacy_oak", never as dcam frames).
 """
 
 from __future__ import annotations
@@ -154,27 +155,46 @@ def build_frames_payload(urdf_path: Path, hand: str) -> dict:
     }
 
 
-def read_frames_payload(payload: dict) -> dict:
+def _format1_side(payload: dict, hand: str | None) -> str:
+    """Side of a format-1 payload: from urdf_source (`grabette_<hand>/...`)
+    and/or the episode's metadata.json "hand". Format 1 hard-coded
+    parent_link to the right grip link even on left hands, so that field says nothing.
+    Raises when neither is known (no silent default) or when they disagree."""
+    src = str(payload.get("urdf_source") or "").split("/", 1)[0]
+    from_src = {f"grabette_{h}": h for h in names.HAND_TO_SIDE}.get(src)
+    if from_src and hand and from_src != hand:
+        raise ValueError(f"frames.json urdf_source {src!r} disagrees with hand {hand!r}")
+    if not (from_src or hand):
+        raise ValueError("format-1 frames.json without a grabette_<hand> urdf_source: "
+                         "pass hand= (metadata.json \"hand\")")
+    return names.side_of(from_src or hand)
+
+
+def read_frames_payload(payload: dict, hand: str | None = None) -> dict:
     """Any frames.json payload (format 1 or 2) -> format 2.
 
-    Format 1 (before the side prefixes) stored unprefixed keys in
-    "frames_in_grip_r" (also for left hands) and `oak_l`/`oak_r` or
-    `dcam_left`/`dcam_right` for the depth camera's eyes; the side is read from
-    `urdf_source` (`grabette_left/...` -> 'l', else 'r'). Values are returned
-    UNCHANGED: they are what the URDF in use at capture time said (an OAK-era
-    `oak_l` is the OAK-D's left eye position even when an Orbbec recorded the
-    episode; a format-1 right-hand dcam_left is the pre-2026-12-03 label, 18 mm
-    off the camera's own left eye). `source_format` tells which one was read.
+    `hand` ('right'/'left', metadata.json "hand" of the same episode) is only
+    needed for a format-1 file whose urdf_source does not name the hand.
+
+    Format 1 (no "format" key, before the side prefixes) stored unprefixed
+    keys in "frames_in_grip_r". camera / gripper_center / thumb_tip map to
+    the side-prefixed names, values unchanged. The depth-camera entries do NOT:
+    format-1 `oak_l` / `oak_r` / `T_camera_in_oak_l` are the OAK-D CAD eyes of
+    the URDF in use at capture time, also in Orbbec episodes, so they are kept
+    verbatim under "legacy_oak" and the format-2 dcam keys are None, whatever
+    the camera model. Any other format raises.
     """
-    if payload.get("format") == FORMAT:
+    if "format" in payload:
+        if payload["format"] != FORMAT:
+            raise ValueError(f"unsupported frames.json format {payload['format']!r} "
+                             f"(this reader knows 1 = no 'format' key, and {FORMAT})")
         return {**payload, "source_format": FORMAT}
-    side = names.side_of("left" if str(payload.get("urdf_source", "")).startswith("grabette_left")
-                         else "right")
-    frames_in_parent = {
-        names.frame(side, names.LEGACY_FRAME_KEYS[k]): v
-        for k, v in payload[names.LEGACY_FRAMES_KEY].items()
-        if k in names.LEGACY_FRAME_KEYS
-    }
+    side = _format1_side(payload, hand)
+    old = payload[names.LEGACY_FRAMES_KEY]
+    frames_in_parent = {names.frame(side, b): old[k]
+                        for k, b in names.LEGACY_FRAME_KEYS.items() if k in old}
+    frames_in_parent.update({names.frame(side, b): None for b in ("dcam_left", "dcam_right")})
+    legacy = {k: v for k, v in old.items() if k not in names.LEGACY_FRAME_KEYS}
     return {
         "format": FORMAT,
         "source_format": 1,
@@ -182,6 +202,10 @@ def read_frames_payload(payload: dict) -> dict:
         "side": side,
         "parent_link": names.root_link(side),
         "frames_in_parent": frames_in_parent,
-        "T_camera_in_dcam_left": payload.get(names.LEGACY_T_CAMERA_KEY),
+        "T_camera_in_dcam_left": None,
+        names.LEGACY_OAK_KEY: {
+            names.LEGACY_FRAMES_KEY: legacy,
+            names.LEGACY_T_CAMERA_KEY: payload.get(names.LEGACY_T_CAMERA_KEY),
+        },
         "note": payload.get("note"),
     }

@@ -94,19 +94,20 @@ def root_link(side: str) -> str:
 # ── Old names, for READING old recordings only ─────────────────────────────
 # frames.json written before the side prefixes (format 1) stored unprefixed
 # frame names inside "frames_in_grip_r" (also for left hands: the parent link
-# was hard-coded), plus the OAK-era `oak_l`/`oak_r` for the depth camera's
-# eyes. Format-1 key -> frame base name (map through frame(side, base)).
+# was hard-coded), plus the OAK-era `oak_l`/`oak_r` and T_camera_in_oak_l.
+# Format-1 key -> frame base name, ONLY for frames whose meaning did not
+# change (map through frame(side, base)). The depth-camera keys are NOT mapped:
+# format-1 `oak_l`/`oak_r` are the OAK-D CAD eyes even in Orbbec episodes
+# (12.9 mm from the Orbbec's r_dcam_left), so they are kept verbatim under
+# LEGACY_OAK_KEY and never presented as dcam frames.
 LEGACY_FRAME_KEYS = {
     "camera": "camera",
-    "oak_l": "dcam_left",
-    "oak_r": "dcam_right",
-    "dcam_left": "dcam_left",
-    "dcam_right": "dcam_right",
     "gripper_center": "gripper_center",
     "thumb_tip": "thumb_tip",
 }
 LEGACY_FRAMES_KEY = "frames_in_grip_r"
 LEGACY_T_CAMERA_KEY = "T_camera_in_oak_l"
+LEGACY_OAK_KEY = "legacy_oak"
 # Pre-prefix model names (aruco-cube-frame and OAK-era exports). Listed so the
 # guard test catches a leftover literal; no runtime code needs them.
 RETIRED_NAMES = (

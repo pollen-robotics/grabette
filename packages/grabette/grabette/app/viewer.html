@@ -307,7 +307,8 @@ function setJoint(name, angle) {
     // flip. This makes the logic symmetric across hands without hardcoding
     // per-joint flips in the call sites. The 2026-12-03 models close with
     // positive angles on both joints (range [0, pi/2]), so no flip applies to
-    // them; the flip only serves older models (OAK-era proximal [-pi/2, 0]).
+    // them; the flip only serves older models (OAK-era: right proximal and
+    // left distal [-pi/2, 0]).
     if (Math.abs(lim.lower) > Math.abs(lim.upper)) angle = -angle;
     angle = Math.max(lim.lower, Math.min(lim.upper, angle));
   }

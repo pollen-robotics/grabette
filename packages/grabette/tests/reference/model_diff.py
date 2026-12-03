@@ -75,11 +75,11 @@ def main() -> int:
             print(f"{hand} {model}: every frame/body, 4 finger angles, after the name map"
                   f"{' + eye swap' if hand == 'right' else ''}: max {worst[0]:.2e} mm / {worst[1]:.2e} deg")
             if hand == "right":  # the swap itself, as a raw same-label comparison
+                pre = "site:" if model == "mjcf" else ""
                 for q in b[model]:
-                    pre = "site:" if model == "mjcf" else ""
                     dt, dr = dpose(b[model][q][pre + "dcam_left"], a[model][q][pre + "r_dcam_left"])
-                print(f"  right {model}: old dcam_left -> new r_dcam_left (same label): {dt:.3f} mm, {dr:.3f} deg"
-                      f" = the eye swap")
+                    print(f"  right {model} q={q}: old dcam_left -> new r_dcam_left (same label): "
+                          f"{dt:.3f} mm, {dr:.3f} deg = the eye swap")
         for key in ("gap_urdf", "gap_mjcf"):
             d = max(abs(b[key][q] - a[key][q]) for q in b[key]) * 1e3
             print(f"{hand} {key} (thumb_tip-finger_tip, positive q closes): max diff {d:.2e} mm")
@@ -100,7 +100,8 @@ def main() -> int:
         # frames.json: old payload read through the format-1 reader vs the new one.
         old = read_frames_payload(b["frames_payload"])
         new = a["frames_payload"]
-        common = set(old["frames_in_parent"]) & set(new["frames_in_parent"])
+        # (format-1 dcam entries are None by design: OAK frames stay under legacy_oak)
+        common = {k for k, v in old["frames_in_parent"].items() if v is not None} & set(new["frames_in_parent"])
         for k in common:
             dt, dr = dpose(old["frames_in_parent"][k], new["frames_in_parent"][k])
             if dt > TOL_MM or dr > TOL_DEG:

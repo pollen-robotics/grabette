@@ -66,18 +66,27 @@ def test_read_format2_is_identity(hand):
 
 def test_read_format1_recording():
     """A real format-1 frames.json (Orbbec episode 20260909_172417, right hand,
-    written from the OAK-era URDF): old keys map to the new names, values are
-    kept as recorded."""
-    old = json.loads((DATA / "frames_format1_right_oak.json").read_text())
-    r = read_frames_payload(old)
+    written from the OAK-era URDF): camera / gripper_center / thumb_tip map to
+    the new names; the OAK-D eyes are NOT presented as dcam frames (they are
+    12.9 mm from the Orbbec's left eye): dcam keys are None and the OAK
+    entries are kept verbatim under legacy_oak."""
+    raw = (DATA / "frames_format1_right_oak.json").read_text()
+    old = json.loads(raw)
+    r = read_frames_payload(json.loads(raw))
     assert r["source_format"] == 1 and r["format"] == 2 and r["side"] == "r"
     assert r["parent_link"] == names.root_link("r")
-    legacy = old[names.LEGACY_FRAMES_KEY]
-    assert r["frames_in_parent"] == {
-        names.frame("r", names.LEGACY_FRAME_KEYS[k]): v for k, v in legacy.items()}
-    assert r["frames_in_parent"][names.frame("r", "dcam_left")] == legacy["oak_l"]
-    assert r["T_camera_in_dcam_left"] == old[names.LEGACY_T_CAMERA_KEY]
     assert r["urdf_source"] == "grabette_right/robot.urdf"
+    o = old[names.LEGACY_FRAMES_KEY]
+    F = r["frames_in_parent"]
+    for k in ("camera", "gripper_center", "thumb_tip"):
+        assert F[names.frame("r", k)] == o[k]
+    assert F[names.frame("r", "dcam_left")] is None and F[names.frame("r", "dcam_right")] is None
+    assert r["T_camera_in_dcam_left"] is None
+    # Legacy values preserved bit for bit (same floats after a JSON round trip).
+    leg = r[names.LEGACY_OAK_KEY]
+    assert json.dumps(leg[names.LEGACY_FRAMES_KEY], sort_keys=True) == json.dumps(
+        {"oak_l": o["oak_l"], "oak_r": o["oak_r"]}, sort_keys=True)
+    assert json.dumps(leg[names.LEGACY_T_CAMERA_KEY]) == json.dumps(old[names.LEGACY_T_CAMERA_KEY])
 
 
 def test_read_format1_left_hand_takes_the_side_from_urdf_source():
@@ -88,6 +97,28 @@ def test_read_format1_left_hand_takes_the_side_from_urdf_source():
     r = read_frames_payload(old)
     assert r["side"] == "l" and r["parent_link"] == names.root_link("l")
     assert set(r["frames_in_parent"]) == {names.frame("l", b) for b in SURFACED}
+
+
+def test_read_format1_without_urdf_source_needs_the_hand():
+    """No silent right-hand default: the side comes from metadata.json "hand"
+    (hand=), else it raises; a disagreement also raises."""
+    old = json.loads((DATA / "frames_format1_right_oak.json").read_text())
+    del old["urdf_source"]
+    with pytest.raises(ValueError, match="hand="):
+        read_frames_payload(old)
+    assert read_frames_payload(old, hand="left")["side"] == "l"
+    old["urdf_source"] = "robot.urdf"  # bare, no hand in it
+    assert read_frames_payload(old, hand="right")["side"] == "r"
+    old["urdf_source"] = "grabette_right/robot.urdf"
+    with pytest.raises(ValueError, match="disagrees"):
+        read_frames_payload(old, hand="left")
+
+
+def test_read_unknown_format_raises():
+    p = _payload("right")
+    p["format"] = 3
+    with pytest.raises(ValueError, match="unsupported frames.json format 3"):
+        read_frames_payload(p)
 
 
 def test_old_metadata_urdf_name_still_resolves():
