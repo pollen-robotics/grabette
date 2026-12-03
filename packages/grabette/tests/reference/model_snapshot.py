@@ -119,6 +119,7 @@ def _ser(d: dict) -> dict:
 
 def main() -> None:
     pkg, out = Path(sys.argv[1]), Path(sys.argv[2])
+    sys.path.insert(0, str(pkg))  # frames.py imports grabette.names (since the side prefixes)
     spec = importlib.util.spec_from_file_location("frames", pkg / "grabette/hardware/frames.py")
     frames = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(frames)
@@ -134,7 +135,10 @@ def main() -> None:
             h["urdf"][key], h["mjcf"][key] = _ser(u), _ser(mj)
             h["gap_urdf"][key] = _tip_gap(u)
             h["gap_mjcf"][key] = _tip_gap({k: v for k, v in mj.items() if k.startswith("site:")})
-        h["frames_payload"] = frames.build_frames_payload(d / "robot.urdf")
+        try:  # build_frames_payload(urdf, hand) since the side prefixes
+            h["frames_payload"] = frames.build_frames_payload(d / "robot.urdf", hand)
+        except TypeError:  # older frames.py: build_frames_payload(urdf)
+            h["frames_payload"] = frames.build_frames_payload(d / "robot.urdf")
         snap[hand] = h
     out.write_text(json.dumps(snap, indent=1, sort_keys=True))
     for hand, h in snap.items():
