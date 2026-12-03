@@ -1,11 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
-<robot name="grabette_right">
+<robot name="r_grabette">
   
-  <link name="grip_r">
+  <link name="r_grip">
     <inertial>
-      <origin xyz="-0.0240018 -0.0287977 -0.0275815" rpy="0 0 0" />
-      <mass value="0.256238" />
-      <inertia ixx="0.00078102" ixy="0.000113596" ixz="0.000175966" iyy="0.00108374" iyz="8.28982e-06" izz="0.000579012" />
+      <origin xyz="-0.0253659 -0.0286902 -0.0275736" rpy="0 0 0" />
+      <mass value="0.255713" />
+      <inertia ixx="0.000785466" ixy="0.000109625" ixz="0.00020307" iyy="0.00109758" iyz="7.23208e-06" izz="0.000587089" />
     </inertial>
     
     <visual>
@@ -90,11 +90,11 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.00484864 -0.056 0.0322246" rpy="1.5708 -0 0" />
+      <origin xyz="-0.0488486 -0.055 0.03225" rpy="1.5708 0 0" />
       <geometry>
-        <mesh filename="package://assets/hex_socket_head_cap_screw_m4x0_70_x_8__a416dc2a8d778a4ef6150c0739aa89d1.stl" />
+        <mesh filename="package://assets/hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl" />
       </geometry>
-      <material name="hex_socket_head_cap_screw_m4x0_70_x_8__a416dc2a8d778a4ef6150c0739aa89d1_material">
+      <material name="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_material">
         <color rgba="0.603922 0.647059 0.686275 1" />
       </material>
     </visual>
@@ -108,11 +108,20 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0498486 -0.056 0.0322246" rpy="1.5708 -0 0" />
+      <origin xyz="-0.0408486 -0.101004 0.0941257" rpy="2.79253 -0 -0" />
       <geometry>
-        <mesh filename="package://assets/hex_socket_head_cap_screw_m4x0_70_x_8__a416dc2a8d778a4ef6150c0739aa89d1.stl" />
+        <mesh filename="package://assets/box.stl" />
       </geometry>
-      <material name="hex_socket_head_cap_screw_m4x0_70_x_8__a416dc2a8d778a4ef6150c0739aa89d1_2_material">
+      <material name="box_material">
+        <color rgba="1 0.996078 1 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0688486 -0.055 0.03225" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="package://assets/hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07.stl" />
+      </geometry>
+      <material name="hex_socket_head_cap_screw_m3x0_50_x_6__acf8a907a0472c0ae6086bf20401fa07_2_material">
         <color rgba="0.603922 0.647059 0.686275 1" />
       </material>
     </visual>
@@ -135,11 +144,29 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0263486 -0.0295095 0.0870595" rpy="-1.22173 -0 -3.14159" />
+      <origin xyz="-0.0583486 -0.0585137 0.0594148" rpy="-1.91986 0 0" />
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
       <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_7_material">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0263486 -0.0295095 0.0870595" rpy="-1.22173 -0 -3.14159" />
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_8_material">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0233486 -0.0585137 0.0594148" rpy="-1.91986 0 0" />
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_9_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -157,7 +184,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_8_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_10_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -166,7 +193,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_9_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_11_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -175,7 +202,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_10_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_12_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -184,7 +211,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_11_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_13_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -193,7 +220,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_12_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_14_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -207,12 +234,30 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0104436 0.0157273 0.001" rpy="0 -0 0" />
+      <origin xyz="-0.0408486 -0.101033 0.0940459" rpy="2.79253 0 0" />
+      <geometry>
+        <mesh filename="package://assets/lid.stl" />
+      </geometry>
+      <material name="lid_material">
+        <color rgba="1 0.996078 1 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0104436 0.0157273 0.001" rpy="-0 0 0" />
       <geometry>
         <mesh filename="package://assets/grip_r.stl" />
       </geometry>
       <material name="grip_r_material">
         <color rgba="0.917647 0.917647 0.917647 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0771974 -0.0259233 0.0150862" rpy="-3.14159 0 -0" />
+      <geometry>
+        <mesh filename="package://assets/orbbec_gemini_305.stl" />
+      </geometry>
+      <material name="orbbec_gemini_305_material">
+        <color rgba="0.231373 0.380392 0.705882 1" />
       </material>
     </visual>
     <visual>
@@ -229,7 +274,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_13_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_15_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -247,7 +292,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_14_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_16_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -323,72 +368,9 @@
         <color rgba="0.603922 0.647059 0.686275 1" />
       </material>
     </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/611_00020_1.stl" />
-      </geometry>
-      <material name="611_00020_1_material">
-        <color rgba="0 0 0 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/611_00020.stl" />
-      </geometry>
-      <material name="611_00020_material">
-        <color rgba="0 0 0 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/sr_lens_py058.stl" />
-      </geometry>
-      <material name="sr_lens_py058_material">
-        <color rgba="0.262745 0.282353 0.301961 0.376471" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/612_00001_tim_thermal_oak_d_poe.stl" />
-      </geometry>
-      <material name="612_00001_tim_thermal_oak_d_poe_material">
-        <color rgba="0.596078 0.666667 0.686275 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/lens_adhesive.stl" />
-      </geometry>
-      <material name="lens_adhesive_material">
-        <color rgba="0.262745 0.282353 0.301961 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/606_00021_sr_back_cover_py074.stl" />
-      </geometry>
-      <material name="606_00021_sr_back_cover_py074_material">
-        <color rgba="0.262745 0.282353 0.301961 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.00484864 -0.0325 0.0168246" rpy="1.5708 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/606_00020_sr_front_cover.stl" />
-      </geometry>
-      <material name="606_00020_sr_front_cover_material">
-        <color rgba="0.262745 0.282353 0.301961 1" />
-      </material>
-    </visual>
     </link>
   
-  <link name="camera">
+  <link name="r_camera">
     <origin xyz="0 0 0" rpy="0 -0 0" />
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -396,14 +378,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
     </inertial>
   </link>
-  <joint name="camera_frame" type="fixed">
+  <joint name="r_camera_frame" type="fixed">
     <origin xyz="-0.0408486 -0.0255417 0.0701847" rpy="-1.91986 0 0" />
-    <parent link="grip_r" />
-    <child link="camera" />
+    <parent link="r_grip" />
+    <child link="r_camera" />
     <axis xyz="0 0 0" />
   </joint>
   
-  <link name="oak_l">
+  <link name="r_gripper_center">
     <origin xyz="0 0 0" rpy="0 -0 0" />
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -411,14 +393,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
     </inertial>
   </link>
-  <joint name="oak_l_frame" type="fixed">
-    <origin xyz="-0.0373486 -0.025667 0.0298246" rpy="-1.5708 0 0" />
-    <parent link="grip_r" />
-    <child link="oak_l" />
+  <joint name="r_gripper_center_frame" type="fixed">
+    <origin xyz="-0.0373485 0.0335873 -0.0232" rpy="0 0 1.5708" />
+    <parent link="r_grip" />
+    <child link="r_gripper_center" />
     <axis xyz="0 0 0" />
   </joint>
   
-  <link name="oak_r">
+  <link name="r_gripper_base">
     <origin xyz="0 0 0" rpy="0 -0 0" />
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -426,14 +408,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
     </inertial>
   </link>
-  <joint name="oak_r_frame" type="fixed">
-    <origin xyz="-0.0173486 -0.025667 0.0298246" rpy="-1.5708 0 0" />
-    <parent link="grip_r" />
-    <child link="oak_r" />
+  <joint name="r_gripper_base_frame" type="fixed">
+    <origin xyz="-0.0337996 -0.055 -0.0232" rpy="1.5708 0 0" />
+    <parent link="r_grip" />
+    <child link="r_gripper_base" />
     <axis xyz="0 0 0" />
   </joint>
   
-  <link name="gripper_center">
+  <link name="r_thumb_tip">
     <origin xyz="0 0 0" rpy="0 -0 0" />
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -441,115 +423,67 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
     </inertial>
   </link>
-  <joint name="gripper_center_frame" type="fixed">
-    <origin xyz="-0.0373485 0.0335873 -0.0232" rpy="0 -0 1.5708" />
-    <parent link="grip_r" />
-    <child link="gripper_center" />
-    <axis xyz="0 0 0" />
-  </joint>
-  
-  <link name="gripper_base">
-    <origin xyz="0 0 0" rpy="0 -0 0" />
-    <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="1e-9" />
-      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
-    </inertial>
-  </link>
-  <joint name="gripper_base_frame" type="fixed">
-    <origin xyz="-0.0337996 -0.055 -0.0232" rpy="1.5708 -0 0" />
-    <parent link="grip_r" />
-    <child link="gripper_base" />
-    <axis xyz="0 0 0" />
-  </joint>
-  
-  <link name="thumb_tip">
-    <origin xyz="0 0 0" rpy="0 -0 0" />
-    <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="1e-9" />
-      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
-    </inertial>
-  </link>
-  <joint name="thumb_tip_frame" type="fixed">
+  <joint name="r_thumb_tip_frame" type="fixed">
     <origin xyz="-0.0910992 0.0551614 -0.0232" rpy="-1.5708 -0 -0.799448" />
-    <parent link="grip_r" />
-    <child link="thumb_tip" />
+    <parent link="r_grip" />
+    <child link="r_thumb_tip" />
     <axis xyz="0 0 0" />
   </joint>
   
-  <link name="proximal_bend_r">
+  <link name="r_dcam_right">
+    <origin xyz="0 0 0" rpy="0 -0 0" />
     <inertial>
-      <origin xyz="-0.0195347 0.0138995 0.0280594" rpy="0 0 0" />
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="1e-9" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <joint name="r_dcam_right_frame" type="fixed">
+    <origin xyz="-0.0678486 -0.0238721 0.0322771" rpy="-1.5708 0 -0" />
+    <parent link="r_grip" />
+    <child link="r_dcam_right" />
+    <axis xyz="0 0 0" />
+  </joint>
+  
+  <link name="r_dcam_left">
+    <origin xyz="0 0 0" rpy="0 -0 0" />
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="1e-9" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <joint name="r_dcam_left_frame" type="fixed">
+    <origin xyz="-0.0498486 -0.0238721 0.0322514" rpy="-1.5708 0 -0" />
+    <parent link="r_grip" />
+    <child link="r_dcam_left" />
+    <axis xyz="0 0 0" />
+  </joint>
+  
+  <link name="r_aruco">
+    <origin xyz="0 0 0" rpy="0 -0 0" />
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="1e-9" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <joint name="r_aruco_frame" type="fixed">
+    <origin xyz="-0.0408486 -0.101004 0.0941257" rpy="1.22173 -0 -0" />
+    <parent link="r_grip" />
+    <child link="r_aruco" />
+    <axis xyz="0 0 0" />
+  </joint>
+  
+  <link name="r_proximal_bend">
+    <inertial>
+      <origin xyz="0.0195347 0.0138995 -0.0280594" rpy="0 0 0" />
       <mass value="0.0318375" />
-      <inertia ixx="5.37694e-05" ixy="2.28134e-06" ixz="1.46204e-06" iyy="4.9433e-05" iyz="6.35764e-06" izz="1.33557e-05" />
+      <inertia ixx="5.37694e-05" ixy="-2.28134e-06" ixz="1.46204e-06" iyy="4.9433e-05" iyz="-6.35764e-06" izz="1.33557e-05" />
     </inertial>
     
     <visual>
-      <origin xyz="-0.0285775 0.000268728 0.1002" rpy="-0.485543 1.5708 0" />
-      <geometry>
-        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
-      </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_15_material">
-        <color rgba="0.901961 0.901961 0.901961 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="0.0104436 0.0157273 -0.001" rpy="-3.14159 -0 3.14159" />
-      <geometry>
-        <mesh filename="package://assets/proximal_shell_r.stl" />
-      </geometry>
-      <material name="proximal_shell_r_material">
-        <color rgba="1 1 1 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="0.0104436 0.0157273 -0.001" rpy="-3.14159 -0 3.14159" />
-      <geometry>
-        <mesh filename="package://assets/proximal_bend_r.stl" />
-      </geometry>
-      <material name="proximal_bend_r_material">
-        <color rgba="1 1 1 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.0267767 0.0428019 -0.00914" rpy="0 0 0.698124" />
-      <geometry>
-        <mesh filename="package://assets/part_1__configuration_copy_of_2x5.stl" />
-      </geometry>
-      <material name="part_1__configuration_copy_of_2x5_3_material">
-        <color rgba="0.901961 0.901961 0.901961 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="0.0104436 0.0157273 -0.001" rpy="-3.14159 -0 -3.14159" />
-      <geometry>
-        <mesh filename="package://assets/pivot_bot_r.stl" />
-      </geometry>
-      <material name="pivot_bot_r_material">
-        <color rgba="1 1 1 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="0.00536235 0.00449947 -0.00914" rpy="0 0 0.698124" />
-      <geometry>
-        <mesh filename="package://assets/part_1__configuration_copy_of_2x5.stl" />
-      </geometry>
-      <material name="part_1__configuration_copy_of_2x5_4_material">
-        <color rgba="0.901961 0.901961 0.901961 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.0246107 -0.00724886 0.0507" rpy="-0.485543 1.5708 0" />
-      <geometry>
-        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
-      </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_16_material">
-        <color rgba="0.901961 0.901961 0.901961 1" />
-      </material>
-    </visual>
-    <visual>
-      <origin xyz="-0.037678 0.017515 0.0507" rpy="-0.485543 1.5708 0" />
+      <origin xyz="0.0285775 0.000268728 -0.1002" rpy="-0.485543 -1.5708 0" />
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
@@ -558,16 +492,52 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0321391 0.0383025 0.0464" rpy="-0 -0 -3.14159" />
+      <origin xyz="-0.0104436 0.0157273 0.001" rpy="0 0 0" />
       <geometry>
-        <mesh filename="package://assets/bushing_6x8x4.stl" />
+        <mesh filename="package://assets/proximal_shell_r.stl" />
       </geometry>
-      <material name="bushing_6x8x4_material">
-        <color rgba="0 0 0 1" />
+      <material name="proximal_shell_r_material">
+        <color rgba="1 1 1 1" />
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0243773 -0.00769107 0.1002" rpy="-0.485543 1.5708 0" />
+      <origin xyz="-0.0104436 0.0157273 0.001" rpy="0 0 -0" />
+      <geometry>
+        <mesh filename="package://assets/proximal_bend_r.stl" />
+      </geometry>
+      <material name="proximal_bend_r_material">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0267767 0.0428019 0.00914" rpy="3.14159 -0 2.44347" />
+      <geometry>
+        <mesh filename="package://assets/part_1__configuration_copy_of_2x5.stl" />
+      </geometry>
+      <material name="part_1__configuration_copy_of_2x5_3_material">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0104436 0.0157273 0.001" rpy="0 0 -0" />
+      <geometry>
+        <mesh filename="package://assets/pivot_bot_r.stl" />
+      </geometry>
+      <material name="pivot_bot_r_material">
+        <color rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.00536235 0.00449947 0.00914" rpy="3.14159 -0 2.44347" />
+      <geometry>
+        <mesh filename="package://assets/part_1__configuration_copy_of_2x5.stl" />
+      </geometry>
+      <material name="part_1__configuration_copy_of_2x5_4_material">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0246107 -0.00724886 -0.0507" rpy="-0.485543 -1.5708 0" />
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
@@ -576,7 +546,34 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="0 0 0" rpy="3.14159 -0 0" />
+      <origin xyz="0.037678 0.017515 -0.0507" rpy="-0.485543 -1.5708 0" />
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_19_material">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0321391 0.0383025 -0.0464" rpy="3.14159 0 0" />
+      <geometry>
+        <mesh filename="package://assets/bushing_6x8x4.stl" />
+      </geometry>
+      <material name="bushing_6x8x4_material">
+        <color rgba="0 0 0 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0243773 -0.00769107 -0.1002" rpy="-0.485543 -1.5708 0" />
+      <geometry>
+        <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
+      </geometry>
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_20_material">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0 0" rpy="-0 0 3.14159" />
       <geometry>
         <mesh filename="package://assets/bushing_6x8x4.stl" />
       </geometry>
@@ -585,7 +582,7 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0375014 0.033803 -0.00914" rpy="-0 -0 -2.44347" />
+      <origin xyz="0.0375014 0.033803 0.00914" rpy="-3.14159 0 -0.698124" />
       <geometry>
         <mesh filename="package://assets/part_1__configuration_copy_of_2x5.stl" />
       </geometry>
@@ -594,7 +591,7 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0321391 0.0383025 0" rpy="-3.14159 -0 3.14159" />
+      <origin xyz="0.0321391 0.0383025 0" rpy="0 0 0" />
       <geometry>
         <mesh filename="package://assets/bushing_6x8x4.stl" />
       </geometry>
@@ -603,7 +600,7 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="0 -0 0.1005" rpy="0 -0 -3.14159" />
+      <origin xyz="0 0 -0.1005" rpy="-3.14159 0 -0" />
       <geometry>
         <mesh filename="package://assets/bushing_6x8x4.stl" />
       </geometry>
@@ -612,7 +609,7 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.00536235 -0.00449947 -0.00914" rpy="0 0 0.698124" />
+      <origin xyz="0.00536235 -0.00449947 0.00914" rpy="3.14159 -0 2.44347" />
       <geometry>
         <mesh filename="package://assets/part_1__configuration_copy_of_2x5.stl" />
       </geometry>
@@ -622,7 +619,7 @@
     </visual>
     </link>
   
-  <link name="distal_r">
+  <link name="r_distal">
     <inertial>
       <origin xyz="0.0105389 0.0192286 -0.0235252" rpy="0 0 0" />
       <mass value="0.0252381" />
@@ -630,7 +627,7 @@
     </inertial>
     
     <visual>
-      <origin xyz="-0.0425827 -0.0225751 0.001" rpy="-0 -0 0" />
+      <origin xyz="-0.0425827 -0.0225751 0.001" rpy="0 -0 0" />
       <geometry>
         <mesh filename="package://assets/distal_r.stl" />
       </geometry>
@@ -639,11 +636,11 @@
       </material>
     </visual>
     <visual>
-      <origin xyz="-0 0 -0.053" rpy="-0 0 0" />
+      <origin xyz="-0 0 -0.053" rpy="-0 0 -0" />
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_19_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_21_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -652,12 +649,12 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_20_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_22_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
     <visual>
-      <origin xyz="-0.0425827 -0.0225751 0.001" rpy="-0 -0 0" />
+      <origin xyz="-0.0425827 -0.0225751 0.001" rpy="-0 -0 -0" />
       <geometry>
         <mesh filename="package://assets/distal_soft_tip.stl" />
       </geometry>
@@ -670,7 +667,7 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_21_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_23_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
@@ -679,12 +676,12 @@
       <geometry>
         <mesh filename="package://assets/std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default.stl" />
       </geometry>
-      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_22_material">
+      <material name="std00333_plast_tcb_torx_2_5x8__configuration_copy_of_default_24_material">
         <color rgba="0.901961 0.901961 0.901961 1" />
       </material>
     </visual>
     <visual>
-      <origin xyz="-0 0 -0.051" rpy="3.14159 0 0" />
+      <origin xyz="-0 0 -0.051" rpy="3.14159 0 -0" />
       <geometry>
         <mesh filename="package://assets/plain_washer_normal_grade_a_m4__69c500a05bd97449cdbc310c67ad03bb.stl" />
       </geometry>
@@ -694,7 +691,7 @@
     </visual>
     </link>
   
-  <link name="finger_tip">
+  <link name="r_finger_tip">
     <origin xyz="0 0 0" rpy="0 -0 0" />
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -702,41 +699,26 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
     </inertial>
   </link>
-  <joint name="finger_tip_frame" type="fixed">
-    <origin xyz="0.0243384 0.0565209 -0.0232" rpy="-1.5708 0 0.643367" />
-    <parent link="distal_r" />
-    <child link="finger_tip" />
+  <joint name="r_finger_tip_frame" type="fixed">
+    <origin xyz="0.0243384 0.0565209 -0.0232" rpy="-1.5708 -0 0.643367" />
+    <parent link="r_distal" />
+    <child link="r_finger_tip" />
     <axis xyz="0 0 0" />
   </joint>
   
-  <joint name="distal" type="revolute">
-    <origin xyz="-0.0321391 0.0383025 0" rpy="-3.14159 -0 3.14159" />
-    <parent link="proximal_bend_r" />
-    <child link="distal_r" />
+  <joint name="r_distal" type="revolute">
+    <origin xyz="0.0321391 0.0383025 0" rpy="0 0 0" />
+    <parent link="r_proximal_bend" />
+    <child link="r_distal" />
     <axis xyz="0 0 1" />
     <limit effort="10" velocity="10" lower="0" upper="1.5708" />
   </joint>
   
-  <joint name="proximal" type="revolute">
-    <origin xyz="0 -0 -0" rpy="3.14159 0 3.14159" />
-    <parent link="grip_r" />
-    <child link="proximal_bend_r" />
+  <joint name="r_proximal" type="revolute">
+    <origin xyz="0 0 -0" rpy="-0 0 0" />
+    <parent link="r_grip" />
+    <child link="r_proximal_bend" />
     <axis xyz="0 0 1" />
-    <limit effort="10" velocity="10" lower="-1.5708" upper="0" />
-  </joint>
-  <!-- Frame aruco (dummy link + fixed joint) -->
-  <link name="aruco">
-    <origin xyz="0 0 0" rpy="0 -0 0"/>
-    <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <mass value="1e-9"/>
-      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
-    </inertial>
-  </link>
-  <joint name="aruco_frame" type="fixed">
-    <origin xyz="-0.0408486 -0.101004 0.0941257" rpy="1.22173 -0 -0"/>
-    <parent link="grip_r"/>
-    <child link="aruco"/>
-    <axis xyz="0 0 0"/>
+    <limit effort="10" velocity="10" lower="0" upper="1.5708" />
   </joint>
 </robot>

@@ -1,9 +1,9 @@
 <?xml version="1.0" ?>
 <!-- Generated using onshape-to-robot -->
-<!-- Onshape https://cad.onshape.com/documents/0c6175c392788391992ff2ec/w/4492928eabeb5ab86efaa145/e/4c6eb347cfaeed2c8e70cafc -->
-<robot name="grabette_left">
-  <!-- Link grip_l -->
-  <link name="grip_l">
+<!-- Onshape https://cad.onshape.com/documents/0c6175c392788391992ff2ec/w/269c334a1d6780431bc99257/e/4c6eb347cfaeed2c8e70cafc -->
+<robot name="l_grabette">
+  <!-- Link l_grip -->
+  <link name="l_grip">
     <inertial>
       <origin xyz="0.0254315 -0.0277406 -0.0274283" rpy="0 0 0"/>
       <mass value="0.255286"/>
@@ -650,8 +650,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Frame camera (dummy link + fixed joint) -->
-  <link name="camera">
+  <!-- Frame l_camera (dummy link + fixed joint) -->
+  <link name="l_camera">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -659,14 +659,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="camera_frame" type="fixed">
+  <joint name="l_camera_frame" type="fixed">
     <origin xyz="0.0408486 -0.0255417 0.0701847" rpy="-1.91986 0 0"/>
-    <parent link="grip_l"/>
-    <child link="camera"/>
+    <parent link="l_grip"/>
+    <child link="l_camera"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame gripper_base (dummy link + fixed joint) -->
-  <link name="gripper_base">
+  <!-- Frame l_gripper_base (dummy link + fixed joint) -->
+  <link name="l_gripper_base">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -674,14 +674,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="gripper_base_frame" type="fixed">
+  <joint name="l_gripper_base_frame" type="fixed">
     <origin xyz="0.0337996 -0.055 -0.0232" rpy="1.5708 -0 -0"/>
-    <parent link="grip_l"/>
-    <child link="gripper_base"/>
+    <parent link="l_grip"/>
+    <child link="l_gripper_base"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame gripper_center (dummy link + fixed joint) -->
-  <link name="gripper_center">
+  <!-- Frame l_gripper_center (dummy link + fixed joint) -->
+  <link name="l_gripper_center">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -689,14 +689,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="gripper_center_frame" type="fixed">
+  <joint name="l_gripper_center_frame" type="fixed">
     <origin xyz="0.0373485 0.0335873 -0.0232" rpy="-0 -0 1.5708"/>
-    <parent link="grip_l"/>
-    <child link="gripper_center"/>
+    <parent link="l_grip"/>
+    <child link="l_gripper_center"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame thumb_tip (dummy link + fixed joint) -->
-  <link name="thumb_tip">
+  <!-- Frame l_thumb_tip (dummy link + fixed joint) -->
+  <link name="l_thumb_tip">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -704,14 +704,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="thumb_tip_frame" type="fixed">
+  <joint name="l_thumb_tip_frame" type="fixed">
     <origin xyz="0.0910992 0.0551614 -0.0232" rpy="-1.5708 0 0.799448"/>
-    <parent link="grip_l"/>
-    <child link="thumb_tip"/>
+    <parent link="l_grip"/>
+    <child link="l_thumb_tip"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame dcam_right (dummy link + fixed joint) -->
-  <link name="dcam_right">
+  <!-- Frame l_dcam_right (dummy link + fixed joint) -->
+  <link name="l_dcam_right">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -719,14 +719,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="dcam_right_frame" type="fixed">
+  <joint name="l_dcam_right_frame" type="fixed">
     <origin xyz="0.0678486 -0.0238721 0.0322514" rpy="-1.5708 0 0"/>
-    <parent link="grip_l"/>
-    <child link="dcam_right"/>
+    <parent link="l_grip"/>
+    <child link="l_dcam_right"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame dcam_left (dummy link + fixed joint) -->
-  <link name="dcam_left">
+  <!-- Frame l_dcam_left (dummy link + fixed joint) -->
+  <link name="l_dcam_left">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -734,14 +734,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="dcam_left_frame" type="fixed">
+  <joint name="l_dcam_left_frame" type="fixed">
     <origin xyz="0.0498487 -0.0238721 0.0322771" rpy="-1.5708 0 0"/>
-    <parent link="grip_l"/>
-    <child link="dcam_left"/>
+    <parent link="l_grip"/>
+    <child link="l_dcam_left"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Frame aruco (dummy link + fixed joint) -->
-  <link name="aruco">
+  <!-- Frame l_aruco (dummy link + fixed joint) -->
+  <link name="l_aruco">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -749,14 +749,14 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="aruco_frame" type="fixed">
+  <joint name="l_aruco_frame" type="fixed">
     <origin xyz="0.0408486 -0.101004 0.0941257" rpy="1.22173 -0 -0"/>
-    <parent link="grip_l"/>
-    <child link="aruco"/>
+    <parent link="l_grip"/>
+    <child link="l_aruco"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Link proximal_bend_l -->
-  <link name="proximal_bend_l">
+  <!-- Link l_proximal_bend -->
+  <link name="l_proximal_bend">
     <inertial>
       <origin xyz="0.019149 0.0136249 0.0295442" rpy="0 0 0"/>
       <mass value="0.0324903"/>
@@ -1067,8 +1067,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Link distal_l -->
-  <link name="distal_l">
+  <!-- Link l_distal -->
+  <link name="l_distal">
     <inertial>
       <origin xyz="-0.0104681 -0.0190995 0.023707" rpy="0 0 0"/>
       <mass value="0.0254111"/>
@@ -1203,8 +1203,8 @@
       </geometry>
     </collision>
   </link>
-  <!-- Frame finger_tip (dummy link + fixed joint) -->
-  <link name="finger_tip">
+  <!-- Frame l_finger_tip (dummy link + fixed joint) -->
+  <link name="l_finger_tip">
     <origin xyz="0 0 0" rpy="0 -0 0"/>
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -1212,25 +1212,25 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
-  <joint name="finger_tip_frame" type="fixed">
+  <joint name="l_finger_tip_frame" type="fixed">
     <origin xyz="-0.0243384 -0.0565209 0.0232" rpy="1.5708 0 0.643367"/>
-    <parent link="distal_l"/>
-    <child link="finger_tip"/>
+    <parent link="l_distal"/>
+    <child link="l_finger_tip"/>
     <axis xyz="0 0 0"/>
   </joint>
-  <!-- Joint from proximal_bend_l to distal_l -->
-  <joint name="distal" type="revolute">
+  <!-- Joint from l_proximal_bend to l_distal -->
+  <joint name="l_distal" type="revolute">
     <origin xyz="0.0321391 0.0383025 0" rpy="-0 -0 -3.14159"/>
-    <parent link="proximal_bend_l"/>
-    <child link="distal_l"/>
+    <parent link="l_proximal_bend"/>
+    <child link="l_distal"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="0" upper="1.5708"/>
   </joint>
-  <!-- Joint from grip_l to proximal_bend_l -->
-  <joint name="proximal" type="revolute">
+  <!-- Joint from l_grip to l_proximal_bend -->
+  <joint name="l_proximal" type="revolute">
     <origin xyz="0 0 -0" rpy="-3.14159 -0 -3.14159"/>
-    <parent link="grip_l"/>
-    <child link="proximal_bend_l"/>
+    <parent link="l_grip"/>
+    <child link="l_proximal_bend"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="0" upper="1.5708"/>
   </joint>

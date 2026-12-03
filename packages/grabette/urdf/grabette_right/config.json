@@ -1,6 +1,6 @@
 {
-    "url": "https://cad.onshape.com/documents/8331f25f0267d98b9962a289/w/3bdbed3652b23aaf7123a9e6/e/eea19a1b551287c76526df83",
-    "robot_name": "grabette_right",
+    "url": "https://cad.onshape.com/documents/0c6175c392788391992ff2ec/w/269c334a1d6780431bc99257/e/dd5a8026367ab1ccde9d7b66",
+    "robot_name": "r_grabette",
     "output_format": "urdf",
     "simplify_stls": true
 }
