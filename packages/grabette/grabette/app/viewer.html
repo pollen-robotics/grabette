@@ -84,9 +84,18 @@ scene.add(new THREE.GridHelper(0.4, 16, 0x334466, 0x222244));
 
 // ── Inline URDF parser (avoids urdf-loader CDN dep) ─────────────────
 
-// Canonical reference frame the model is anchored on (same name across models,
-// e.g. grabette_left). The viewer places this frame at the world origin.
+// Canonical reference frame the model is anchored on. The viewer places this
+// frame at the world origin. Model names carry the side prefix (r_gripper_base,
+// r_proximal, ... on a right Grabette, l_ on a left one; see grabette/names.py),
+// read off the root link (r_grip / l_grip) by sidePrefix(). Older models
+// (root grip_r, unprefixed names) get an empty prefix, so they still load.
 const BASE_FRAME = 'gripper_base';
+let SIDE_PREFIX = '';
+
+function sidePrefix(rootName) {
+  const m = /^([rl])_grip$/.exec(rootName || '');
+  return m ? m[1] + '_' : '';
+}
 
 function parseVec(s) {
   return (s || '0 0 0').trim().split(/\s+/).map(Number);
@@ -226,11 +235,12 @@ async function buildRobot(urdf) {
 
   // Anchor the model on BASE_FRAME: wrap the kinematic root in a group whose
   // transform places gripper_base at the world origin. Because gripper_base
-  // hangs off the moving grip_r body, reanchor() must be re-run whenever a
+  // hangs off the moving grip body, reanchor() must be re-run whenever a
   // joint changes so the base stays fixed and the rest articulates around it.
-  const baseGroup = linkGroups[BASE_FRAME];
+  SIDE_PREFIX = sidePrefix(rootName);
+  const baseGroup = linkGroups[SIDE_PREFIX + BASE_FRAME];
   if (!baseGroup)
-    console.warn('[viewer] "' + BASE_FRAME + '" link not in URDF — model NOT re-anchored. '
+    console.warn('[viewer] "' + SIDE_PREFIX + BASE_FRAME + '" link not in URDF — model NOT re-anchored. '
                + 'If the model was just renamed, hard-reload (Ctrl/Cmd+Shift+R) to clear a cached robot.urdf.');
   const anchor = new THREE.Group();
   anchor.add(naturalRoot);
@@ -284,8 +294,10 @@ let rebaseModel = null;
   }
 })();
 
+// `name` is the joint's functional name ('proximal' / 'distal'); the model's
+// joint is SIDE_PREFIX + name.
 function setJoint(name, angle) {
-  const pivot = jointPivots[name];
+  const pivot = jointPivots[SIDE_PREFIX + name];
   if (!pivot) return;
   const lim = pivot.userData.limit;          // enforce URDF joint limits
   if (lim) {
@@ -293,7 +305,9 @@ function setJoint(name, angle) {
     // The URDF's closing direction is whichever side of zero its limit
     // extends to — joints whose range is negative-dominant need a sign
     // flip. This makes the logic symmetric across hands without hardcoding
-    // per-joint flips in the call sites.
+    // per-joint flips in the call sites. The 2026-12-03 models close with
+    // positive angles on both joints (range [0, pi/2]), so no flip applies to
+    // them; the flip only serves older models (OAK-era proximal [-pi/2, 0]).
     if (Math.abs(lim.lower) > Math.abs(lim.upper)) angle = -angle;
     angle = Math.max(lim.lower, Math.min(lim.upper, angle));
   }
