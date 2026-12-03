@@ -156,7 +156,11 @@ Three behavioural differences worth knowing before recording:
   episode is therefore indistinguishable from an upright one, and
   `metadata.json` records `"image_orientation": "rotate_180_in_capture"`. Set
   `GRABETTE_ORBBEC_ROTATE_180=false` for a rig that carries it upright. The
-  URDF describes the corrected frame, so it must NOT also gain a 180 deg roll.
+  URDF frames `<side>_dcam_left` / `<side>_dcam_right` are the camera's own
+  eyes with the axes of the saved (rotated) image: their positions follow the
+  eyes (upside down, the left eye `r_dcam_left` is the inner one, the one that
+  records `dcam_left.mp4`), and their orientation must NOT also gain a 180 deg
+  roll.
 - **Passive stereo, IR-cut, no projector.** It needs a lit, textured workspace
   and degrades first when either runs short. `GRABETTE_ORBBEC_IR_EXPOSURE_US`
   (with `GRABETTE_ORBBEC_IR_GAIN`) pins a shorter IR exposure to reduce motion

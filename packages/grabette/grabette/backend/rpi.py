@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 # checked-in canonical fisheye calibration (KannalaBrandt8 model); a
 # per-device calibration workflow is a deferred item — for now every device
 # uses the same file. frames.json is generated per capture from the
-# hand-appropriate URDF and includes T_camera_in_oak_l so downstream
+# hand-appropriate URDF and includes T_camera_in_dcam_left so downstream
 # consumers can re-express SLAM poses in the primary camera frame.
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 _CAMERA_INTRINSICS_SRC = _PACKAGE_ROOT / "config" / "rpi_camera_intrinsics.json"
@@ -1104,10 +1104,10 @@ class RpiBackend(Backend):
                         "Camera intrinsics file missing at %s — episode will lack "
                         "rpi_camera_intrinsics.json", _CAMERA_INTRINSICS_SRC,
                     )
-                # URDF-derived frame transforms (incl. T_camera_in_oak_l).
+                # URDF-derived frame transforms (incl. T_camera_in_dcam_left).
                 if urdf_path.is_file():
                     try:
-                        frames_payload = build_frames_payload(urdf_path)
+                        frames_payload = build_frames_payload(urdf_path, meta["hand"])
                         (episode_dir / "frames.json").write_text(
                             json.dumps(frames_payload, indent=2)
                         )
