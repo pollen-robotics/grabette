@@ -751,8 +751,9 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
+  <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "-0.0678486 -0.0238721 0.0322771" -->
   <joint name="r_dcam_right_frame" type="fixed">
-    <origin xyz="-0.0678486 -0.0238721 0.0322771" rpy="-1.5708 0 -0"/>
+    <origin xyz="-0.0678486 -0.0371120999999 0.0322771486332" rpy="-1.5708 0 -0"/>
     <parent link="r_grip"/>
     <child link="r_dcam_right"/>
     <axis xyz="0 0 0"/>
@@ -766,8 +767,9 @@
       <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0"/>
     </inertial>
   </link>
+  <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "-0.0498486 -0.0238721 0.0322514" -->
   <joint name="r_dcam_left_frame" type="fixed">
-    <origin xyz="-0.0498486 -0.0238721 0.0322514" rpy="-1.5708 0 -0"/>
+    <origin xyz="-0.0498486 -0.0371120999999 0.0322514486332" rpy="-1.5708 0 -0"/>
     <parent link="r_grip"/>
     <child link="r_dcam_left"/>
     <axis xyz="0 0 0"/>

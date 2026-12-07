@@ -21,7 +21,13 @@ the camera upside down and rotates its images 180 deg in capture
 (`orbbec_rotate_180`); its eyes are swapped compared with an upright mount,
 and the model follows the eyes: the stream `dcam_left.mp4` is recorded by
 `<side>_dcam_left` on both hands (the eye on the inner side, |x| = 49.8 mm in the
-grip link; the other eye is 18 mm further out).
+grip link; the other eye is 18 mm further out). Their depth along the optical
+axis is measured, not CAD: dcam frames moved 13.240 mm back along the optical
+axis by hand (2026-12-07, hand-eye of a right Grabette; the left uses the same
+value, uncalibrated); re-apply with grabette-policy
+`robots/openarm/openarm_gripette_model/dcam_depth.py` after an Onshape
+re-export, or move into Onshape (the models are the onshape_exports
+2026-12-07-dcam-depth copy).
 
 Finger joints: both `<side>_proximal` and `<side>_distal` have range
 [0, pi/2] and close the gripper with POSITIVE angles, the same convention as

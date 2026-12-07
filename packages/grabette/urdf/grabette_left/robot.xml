@@ -149,9 +149,11 @@
       <!-- Frame l_thumb_tip -->
       <site group="3" name="l_thumb_tip" pos="0.0910992 0.0551614 -0.0232" quat="0.651364 -0.651364 -0.275181 0.275181"/>
       <!-- Frame l_dcam_right -->
-      <site group="3" name="l_dcam_right" pos="0.0678486 -0.0238721 0.0322514" quat="0.707107 -0.707107 0 -0"/>
+      <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "0.0678486 -0.0238721 0.0322514" -->
+      <site group="3" name="l_dcam_right" pos="0.0678486 -0.0371121 0.0322514" quat="0.707107 -0.707107 0 -0"/>
       <!-- Frame l_dcam_left -->
-      <site group="3" name="l_dcam_left" pos="0.0498487 -0.0238721 0.0322771" quat="0.707107 -0.707107 0 -0"/>
+      <!-- dcam_depth.py: origin moved -13.240 mm along this frame's own z (optical axis; measured depth, hand-eye 2026-12-07); was "0.0498487 -0.0238721 0.0322771" -->
+      <site group="3" name="l_dcam_left" pos="0.0498487 -0.0371121 0.0322771" quat="0.707107 -0.707107 0 -0"/>
       <!-- Frame l_aruco -->
       <site group="3" name="l_aruco" pos="0.0408486 -0.101004 0.0941257" quat="0.819152 0.573576 0 -0"/>
       <!-- Link l_proximal_bend -->
