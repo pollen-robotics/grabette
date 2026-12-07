@@ -3,7 +3,9 @@
 # logger name is "casquette.relay_client". fault_provider / last_episode_provider
 # and the heartbeat's `running` list were ported later from grabette's current
 # relay_client; its other providers (depth_warm, storage, unassigned)
-# have no casquette counterpart yet. Everything else (config + providers)
+# have no casquette counterpart yet. aruco_check_provider (and the faster
+# heartbeat while it reports a check) is casquette-only: grabette has no ArUco
+# check. Everything else (config + providers)
 # is constructor-injected, so nothing else changes. Keep in sync until extracted
 # to a shared package. See casquette/fleet/__init__.py.
 """Device-side relay client — talks to the Docker fleet Space over HTTP.
@@ -25,6 +27,7 @@ Loop: register (also acts as heartbeat) → poll → execute → report results.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any, Awaitable, Callable, Optional
@@ -47,6 +50,9 @@ _LONGPOLL_HOLD_HINT_S = 1.5
 # fleet's ONLINE_WINDOW instead of waiting out the long-poll hold. Keep in step
 # with the fleet's DEVICE_HEARTBEAT_S.
 _HEARTBEAT_INTERVAL_S = 5.0
+# Heartbeat cadence while an ArUco check runs: the beat carries its live progress,
+# which the operator watches while rehearsing — 5 s would be too coarse.
+_HEARTBEAT_LIVE_INTERVAL_S = 1.0
 # Battery is read on its OWN slow cadence, NOT inside the heartbeat: the read is
 # I2C (PiSugar) and I2C is contended during capture, so a read can stall for
 # seconds. Doing it in the heartbeat would stall liveness → the fleet would mark
@@ -58,7 +64,7 @@ _BATTERY_INTERVAL_S = 30.0
 # would only run once that upload had finished — i.e. never cancel anything. These
 # are dispatched immediately, concurrently with whatever is running. Only put
 # command types here that do no hardware work and return fast.
-_FAST_PATH_TYPES = frozenset({"cancel_dataset"})
+_FAST_PATH_TYPES = frozenset({"cancel_dataset", "aruco_check_stop"})
 # Hardware-fault text is reported on the heartbeat, i.e. in a query string. The
 # messages name the fault, the consequence and the fix, so they are a sentence or
 # two — long enough to be worth capping, short enough that the cap never bites.
@@ -133,6 +139,10 @@ class RelayClient:
         # that failed at T0 is reported too (issue "start_failed"), so the fleet
         # can tell the operator this device is missing from the take.
         last_episode_provider: Optional[Callable[[], Optional[tuple[str, list[str]]]]] = None,
+        # Live progress of a running ArUco check (a small JSON-able dict), else
+        # None. Sent on the heartbeat, which beats every _HEARTBEAT_LIVE_INTERVAL_S
+        # while a check runs. In-memory, safe to read inline.
+        aruco_check_provider: Optional[Callable[[], Optional[dict]]] = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.token_provider = token_provider
@@ -147,6 +157,7 @@ class RelayClient:
         self.activity_provider = activity_provider
         self.fault_provider = fault_provider
         self.last_episode_provider = last_episode_provider
+        self.aruco_check_provider = aruco_check_provider
         self._last_reported_rev: Optional[int] = None  # last task revision sent to the fleet
         # Token of the last register: on an account switch the fleet may hold a
         # stale entry for us that polls fine, so a new token forces a re-register.
@@ -273,8 +284,21 @@ class RelayClient:
                 the held command poll, so the fleet sees us as alive and detects a
                 real disconnect fast. Best-effort: a missed beat only delays
                 detection slightly; a 404 (not yet registered) is ignored."""
+                # Ticks at the live cadence but beats at _HEARTBEAT_INTERVAL_S,
+                # unless an ArUco check is running: then every tick beats, from
+                # the first second of the check.
+                last_beat = time.monotonic()
                 while True:
-                    await asyncio.sleep(_HEARTBEAT_INTERVAL_S)
+                    await asyncio.sleep(min(_HEARTBEAT_LIVE_INTERVAL_S, _HEARTBEAT_INTERVAL_S))
+                    check = None
+                    if self.aruco_check_provider is not None:
+                        try:
+                            check = self.aruco_check_provider()
+                        except Exception:
+                            check = None
+                    if check is None and time.monotonic() - last_beat < _HEARTBEAT_INTERVAL_S * 0.95:
+                        continue
+                    last_beat = time.monotonic()
                     token = self.token_provider()
                     if not token:
                         continue
@@ -312,6 +336,8 @@ class RelayClient:
                         if last:
                             params["last_episode"] = last[0]
                             params["last_issues"] = ",".join(last[1])
+                    if check is not None:
+                        params["aruco_check"] = json.dumps(check, separators=(",", ":"))
                     try:
                         async with session.post(
                             f"{self.base_url}/api/devices/heartbeat",
