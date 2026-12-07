@@ -180,6 +180,13 @@ async def _handle_relay_command(cmd: dict) -> dict:
         marked = cancels.cancel(args.get("command_ids") or [])
         return {"status": "ok", "cancelled": marked, "job_id": args.get("job_id", "")}
 
+    if ctype == "aruco_check_go":
+        # Fast path too: the fleet page's 3-2-1 has ended, start counting now.
+        check = _aruco_check
+        if check is not None:
+            check.go()
+        return {"status": "ok", "running": check is not None}
+
     if ctype == "aruco_check_stop":
         # Fast path (see relay_client._FAST_PATH_TYPES): the check it stops is
         # running in the command worker, so this must not queue behind it.
@@ -514,7 +521,7 @@ async def lifespan(app: FastAPI):
             name=settings.device_name,
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",
                           "cancel_dataset", "delete_episode", "edit_task", "delete_task",
-                          "upload_episodes", "logout", "aruco_check", "aruco_check_stop"],
+                          "upload_episodes", "logout", "aruco_check", "aruco_check_stop", "aruco_check_go"],
             tasks_provider=tm.report_tasks,
             tasks_rev_provider=tm.revision,
             activity_provider=_device_activity,

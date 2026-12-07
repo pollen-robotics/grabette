@@ -58,9 +58,9 @@ MAX_GAP_S = 6.0                   # longest stretch without seeing the cube
 DEFAULT_DURATION_S = 20.0
 MIN_DURATION_S = 5.0
 MAX_DURATION_S = 60.0
-# Detection runs, uncounted, while the operator gets in position (the fleet's
-# countdown); it also absorbs the child's OpenCV import.
-MAX_WARMUP_S = 10.0
+# Detection runs, uncounted, while the operator gets in position: until go()
+# (the fleet page's countdown ends) or at most warmup_s, should no go ever come.
+MAX_WARMUP_S = 30.0
 MAX_RATE_HZ = 5.0                 # cap; on a Pi Zero 2W detection is the real pace
 # The child imports OpenCV before its first answer (seconds on a Pi Zero 2W).
 FIRST_ANSWER_TIMEOUT_S = 30.0
@@ -283,6 +283,7 @@ class ArucoCheck:
     def __init__(self) -> None:
         self.stats = CheckStats()
         self._stop = asyncio.Event()
+        self._go = asyncio.Event()
         self.started = False   # True once the first frame has been analysed
         self._loading = False   # until the detector's first answer
         self._warmup_left: Optional[float] = None
@@ -291,6 +292,10 @@ class ArucoCheck:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def go(self) -> None:
+        """End the warm-up: count from the next frame."""
+        self._go.set()
 
     def progress(self) -> dict:
         if self._loading:
@@ -334,7 +339,7 @@ class ArucoCheck:
                 self._loading = False
                 if warmup_s > 0 and t0 is None:
                     warm_t0 = warm_t0 if warm_t0 is not None else t_frame
-                    if t_frame - warm_t0 < warmup_s:
+                    if t_frame - warm_t0 < warmup_s and not self._go.is_set():
                         self._warm_now = t_frame
                         for k in seen:
                             self._warm_seen[k] = t_frame

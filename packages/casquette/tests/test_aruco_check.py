@@ -256,8 +256,26 @@ async def test_a_camera_that_gives_no_frame_is_an_error(daemon, fast_check, monk
 
 # --- the relay ---------------------------------------------------------------------
 
-def test_stop_is_a_fast_path_command():
-    assert "aruco_check_stop" in relay_mod._FAST_PATH_TYPES
+def test_stop_and_go_are_fast_path_commands():
+    assert {"aruco_check_stop", "aruco_check_go"} <= relay_mod._FAST_PATH_TYPES
+
+
+async def test_go_ends_the_warmup(daemon, fast_check, monkeypatch):
+    monkeypatch.setattr(MockBackend, "get_frame_gray", lambda self: _frame(3))
+    run = asyncio.create_task(_handle_relay_command(
+        {"id": "c1", "type": "aruco_check", "args": {"duration_s": 0.3, "warmup_s": 30}}))
+    for _ in range(100):
+        p = main_mod.aruco_check_progress()
+        if p and p.get("warmup") is not None:
+            break
+        await asyncio.sleep(0.02)
+    assert p["warmup"] > 25
+    assert await _handle_relay_command({"id": "c2", "type": "aruco_check_go"}) == \
+        {"status": "ok", "running": True}
+    res = await asyncio.wait_for(run, 3)
+    assert res["status"] == "ok" and res["result"]["stopped_by"] == "duration"
+    assert await _handle_relay_command({"id": "c3", "type": "aruco_check_go"}) == \
+        {"status": "ok", "running": False}
 
 
 async def test_the_heartbeat_carries_the_live_progress(monkeypatch):
