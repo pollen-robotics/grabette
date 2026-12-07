@@ -138,12 +138,13 @@ async def _run_aruco_check(backend, scheduler, args: dict) -> dict:
         return {"status": "error", "message": "an ArUco check is already running"}
     try:
         duration_s = float(args.get("duration_s", DEFAULT_DURATION_S))
+        warmup_s = float(args.get("warmup_s", 0.0))
     except (TypeError, ValueError):
-        return {"status": "error", "message": f"invalid duration_s: {args.get('duration_s')!r}"}
+        return {"status": "error", "message": f"invalid arguments: {args!r}"}
     check = ArucoCheck()
     _aruco_check = check
     try:
-        result = await check.run(backend.get_frame_gray, duration_s=duration_s)
+        result = await check.run(backend.get_frame_gray, duration_s=duration_s, warmup_s=warmup_s)
     except Exception as e:  # noqa: BLE001
         logger.exception("ArUco check failed")
         return {"status": "error", "message": f"ArUco check failed: {_exc_text(e)}"}

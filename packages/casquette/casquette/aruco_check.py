@@ -58,6 +58,9 @@ MAX_GAP_S = 6.0                   # longest stretch without seeing the cube
 DEFAULT_DURATION_S = 20.0
 MIN_DURATION_S = 5.0
 MAX_DURATION_S = 60.0
+# Detection runs, uncounted, while the operator gets in position (the fleet's
+# countdown); it also absorbs the child's OpenCV import.
+MAX_WARMUP_S = 10.0
 MAX_RATE_HZ = 5.0                 # cap; on a Pi Zero 2W detection is the real pace
 # The child imports OpenCV before its first answer (seconds on a Pi Zero 2W).
 FIRST_ANSWER_TIMEOUT_S = 30.0
@@ -118,6 +121,7 @@ class CubeDetector:
 @dataclass
 class _CubeStats:
     seen_frames: int = 0
+    seen_seconds: set = field(default_factory=set)   # whole seconds with a sighting
     first_t: Optional[float] = None   # time of the first frame, for gaps from the start
     last_seen_t: Optional[float] = None
     longest_gap_s: float = 0.0
@@ -143,6 +147,7 @@ class CheckStats:
                 ref = s.last_seen_t if s.last_seen_t is not None else self.start_t
                 s.longest_gap_s = max(s.longest_gap_s, t - ref)
                 s.seen_frames += 1
+                s.seen_seconds.add(int(t))
                 s.last_seen_t = t
 
     def _gap(self, s: _CubeStats) -> float:
@@ -161,6 +166,7 @@ class CheckStats:
     def summary(self) -> dict:
         """JSON-able result. verdict: "ok" | "bad" | "inconclusive"."""
         cubes = {}
+        n_seconds = int(self.last_t) + 1 if self.last_t is not None else 0
         for key, s in self.cubes.items():
             ratio = s.seen_frames / self.frames if self.frames else 0.0
             gap = self._gap(s)
@@ -168,6 +174,8 @@ class CheckStats:
                 "seen_ratio": round(ratio, 3),
                 "longest_gap_s": round(gap, 2),
                 "ok": ratio >= MIN_SEEN_RATIO and gap <= MAX_GAP_S,
+                # One char per second of the check: "1" seen in it, "0" not.
+                "timeline": "".join("1" if i in s.seen_seconds else "0" for i in range(n_seconds)),
             }
         if self.frames < MIN_FRAMES:
             verdict = "inconclusive"
@@ -276,11 +284,19 @@ class ArucoCheck:
         self.stats = CheckStats()
         self._stop = asyncio.Event()
         self.started = False   # True once the first frame has been analysed
+        self._warmup_left: Optional[float] = None
+        self._warm_seen: dict[str, float] = {}
+        self._warm_now = 0.0
 
     def stop(self) -> None:
         self._stop.set()
 
     def progress(self) -> dict:
+        if self._warmup_left is not None:
+            seen = {k: ([0.0, round(self._warm_now - self._warm_seen[k], 1)]
+                        if k in self._warm_seen else [0.0, None]) for k in CUBES}
+            return {"running": True, "warmup": round(self._warmup_left, 1), "n": 0, "t": 0.0,
+                    "th": [MIN_SEEN_RATIO, MAX_GAP_S], **seen}
         return {"running": True, **self.stats.progress()}
 
     async def run(
@@ -289,11 +305,15 @@ class ArucoCheck:
         duration_s: float = DEFAULT_DURATION_S,
         detector_factory: Optional[Callable[[], Awaitable[Detector]]] = None,
         max_rate_hz: float = MAX_RATE_HZ,
+        warmup_s: float = 0.0,
     ) -> dict:
         """Analyse frames for `duration_s` (from the first analysed frame) or until
         stop(). `grab_frame` returns a 2-D uint8 array, or None when the camera is
-        unavailable (e.g. a capture started) — that ends the check early."""
+        unavailable (e.g. a capture started) — that ends the check early.
+        The first `warmup_s` (from the first analysed frame) are not counted."""
         duration_s = min(max(float(duration_s), MIN_DURATION_S), MAX_DURATION_S)
+        warmup_s = min(max(float(warmup_s), 0.0), MAX_WARMUP_S)
+        warm_t0: Optional[float] = None
         period = 1.0 / max_rate_hz
         detector = await (detector_factory or ChildDetector.start)()
         stopped_by = "duration"
@@ -307,26 +327,40 @@ class ArucoCheck:
                     break
                 t_frame = time.monotonic()
                 seen = await detector.detect(gray)
+                if warmup_s > 0 and t0 is None:
+                    warm_t0 = warm_t0 if warm_t0 is not None else t_frame
+                    if t_frame - warm_t0 < warmup_s:
+                        self._warm_now = t_frame
+                        for k in seen:
+                            self._warm_seen[k] = t_frame
+                        self._warmup_left = warmup_s - (t_frame - warm_t0)
+                        await self._pace(tick, period)
+                        continue
+                    self._warmup_left = None
                 if t0 is None:
                     t0 = t_frame
                     self.started = True
                 self.stats.add(t_frame - t0, seen)
                 if t_frame - t0 >= duration_s:
                     break
-                wait = period - (time.monotonic() - tick)
-                if wait > 0:
-                    try:
-                        await asyncio.wait_for(self._stop.wait(), wait)
-                    except asyncio.TimeoutError:
-                        pass
+                await self._pace(tick, period)
             else:
                 stopped_by = "stopped"
         finally:
+            self._warmup_left = None
             await detector.close()
         result = self.stats.summary()
         result["stopped_by"] = stopped_by
         logger.info("ArUco check: %s", json.dumps(result))
         return result
+
+    async def _pace(self, tick: float, period: float) -> None:
+        wait = period - (time.monotonic() - tick)
+        if wait > 0:
+            try:
+                await asyncio.wait_for(self._stop.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
 
 
 if __name__ == "__main__":

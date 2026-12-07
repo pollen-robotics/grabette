@@ -48,7 +48,8 @@ def test_a_well_framed_rehearsal_is_ok():
 def test_a_cube_never_seen_fails_with_the_whole_check_as_its_gap():
     s = _stats(["R"] * 40).summary()
     assert s["verdict"] == "bad"
-    assert s["cubes"]["L"] == {"seen_ratio": 0.0, "longest_gap_s": 7.8, "ok": False}
+    assert s["cubes"]["L"] == {"seen_ratio": 0.0, "longest_gap_s": 7.8, "ok": False,
+                               "timeline": "00000000"}
     assert s["cubes"]["R"]["ok"]
 
 
@@ -65,6 +66,13 @@ def test_the_gap_still_open_at_the_end_counts():
     s = _stats(["LR"] * 20 + ["R"] * 35).summary()
     assert s["cubes"]["L"]["longest_gap_s"] == pytest.approx(7.0, abs=0.01)
     assert not s["cubes"]["L"]["ok"]
+
+
+def test_the_timeline_says_which_seconds_the_cube_was_seen():
+    # 0.2 s frames: L seen during 0-1.8 s, lost 2-4.8 s, seen again from 5 s
+    s = _stats(["LR"] * 10 + ["R"] * 15 + ["LR"] * 10).summary()
+    assert s["cubes"]["L"]["timeline"] == "1100011"
+    assert s["cubes"]["R"]["timeline"] == "1111111"
 
 
 def test_too_few_frames_gives_no_verdict():
@@ -143,6 +151,24 @@ async def test_a_check_runs_for_its_duration_and_closes_the_detector(fast_check)
     assert res["verdict"] == "ok" and res["stopped_by"] == "duration"
     assert res["duration_s"] >= 0.3 and res["frames"] >= 3
     assert fast_check[0].closed
+
+
+async def test_the_warmup_shows_what_is_seen_but_is_not_counted(fast_check):
+    frames = iter([_frame(1)] * 1000)   # L only, always
+    check = ac.ArucoCheck()
+    run = asyncio.create_task(check.run(lambda: next(frames), duration_s=0.3,
+                                        max_rate_hz=50, warmup_s=0.3))
+    p = None
+    for _ in range(100):
+        p = check.progress()
+        if p.get("warmup") is not None and p["L"][1] is not None:
+            break
+        await asyncio.sleep(0.01)
+    assert p["warmup"] > 0 and p["n"] == 0
+    assert p["L"][1] is not None and p["R"][1] is None
+    res = await run
+    assert "warmup" not in check.progress()
+    assert res["duration_s"] < 0.45 and res["cubes"]["L"]["seen_ratio"] == 1.0
 
 
 async def test_a_check_ends_when_the_camera_becomes_unavailable(fast_check):
