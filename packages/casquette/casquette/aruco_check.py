@@ -284,6 +284,7 @@ class ArucoCheck:
         self.stats = CheckStats()
         self._stop = asyncio.Event()
         self.started = False   # True once the first frame has been analysed
+        self._loading = False   # until the detector's first answer
         self._warmup_left: Optional[float] = None
         self._warm_seen: dict[str, float] = {}
         self._warm_now = 0.0
@@ -292,6 +293,8 @@ class ArucoCheck:
         self._stop.set()
 
     def progress(self) -> dict:
+        if self._loading:
+            return {"running": True, "loading": True}
         if self._warmup_left is not None:
             seen = {k: ([0.0, round(self._warm_now - self._warm_seen[k], 1)]
                         if k in self._warm_seen else [0.0, None]) for k in CUBES}
@@ -314,6 +317,7 @@ class ArucoCheck:
         duration_s = min(max(float(duration_s), MIN_DURATION_S), MAX_DURATION_S)
         warmup_s = min(max(float(warmup_s), 0.0), MAX_WARMUP_S)
         warm_t0: Optional[float] = None
+        self._loading = True
         period = 1.0 / max_rate_hz
         detector = await (detector_factory or ChildDetector.start)()
         stopped_by = "duration"
@@ -327,6 +331,7 @@ class ArucoCheck:
                     break
                 t_frame = time.monotonic()
                 seen = await detector.detect(gray)
+                self._loading = False
                 if warmup_s > 0 and t0 is None:
                     warm_t0 = warm_t0 if warm_t0 is not None else t_frame
                     if t_frame - warm_t0 < warmup_s:
@@ -347,6 +352,7 @@ class ArucoCheck:
             else:
                 stopped_by = "stopped"
         finally:
+            self._loading = False
             self._warmup_left = None
             await detector.close()
         result = self.stats.summary()

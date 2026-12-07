@@ -153,6 +153,29 @@ async def test_a_check_runs_for_its_duration_and_closes_the_detector(fast_check)
     assert fast_check[0].closed
 
 
+async def test_progress_says_loading_until_the_detector_answers(monkeypatch):
+    gate = asyncio.Event()
+
+    class Slow(_FakeDetector):
+        async def detect(self, gray):
+            await gate.wait()
+            return await super().detect(gray)
+
+    async def start():
+        return Slow()
+
+    monkeypatch.setattr(ac, "MIN_DURATION_S", 0.0)
+    monkeypatch.setattr(ac.ChildDetector, "start", staticmethod(start))
+    check = ac.ArucoCheck()
+    run = asyncio.create_task(check.run(lambda: _frame(1), duration_s=0.1,
+                                        max_rate_hz=50, warmup_s=0.1))
+    await asyncio.sleep(0.05)
+    assert check.progress() == {"running": True, "loading": True}
+    gate.set()
+    await run
+    assert "loading" not in check.progress()
+
+
 async def test_the_warmup_shows_what_is_seen_but_is_not_counted(fast_check):
     frames = iter([_frame(1)] * 1000)   # L only, always
     check = ac.ArucoCheck()
