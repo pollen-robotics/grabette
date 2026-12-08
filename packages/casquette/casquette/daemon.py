@@ -125,6 +125,10 @@ class Daemon:
             "state": self.state.value,
             "backend": type(self.backend).__name__,
             "error": self._error,
+            # Why the backend refuses to record ("" = it can): camera, IMU, full
+            # card, a part that recorded nothing. The same text the fleet gets
+            # in the heartbeat, so the dashboard names the refusal too.
+            "hardware_error": getattr(self.backend, "hardware_error", ""),
         }
         if self.state == DaemonState.RUNNING:
             result["sensor"] = self.backend.get_state().model_dump()

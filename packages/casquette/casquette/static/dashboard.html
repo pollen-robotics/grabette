@@ -102,6 +102,8 @@
         <span id="banner" class="pill warn">connecting…</span>
       </div>
       <div id="checks" class="checks"></div>
+      <!-- Why the casquette refuses to record, one line per fault (the text the fleet shows). -->
+      <div id="fault" class="checkcard" style="display:none;margin:0 0 20px;border-color:var(--bad);color:var(--bad)"></div>
 
       <div class="tiles">
         <div>
@@ -340,14 +342,23 @@ async function pollStatus() {
     check(running ? camOk : null, "Camera", running && !camOk ? "no image" : ""),
     check(running ? imuOk : null, "IMU", running && !imuOk ? "no samples" : ""),
   ];
-  if (diskFreeGb !== null) checks.push(check(diskFreeGb >= 1, "Storage", diskFreeGb < 1 ? `${diskFreeGb} GB free` : ""));
+  // Same threshold as the recording gate (min_free_disk_gb): ✗ = it refuses.
+  if (diskFreeGb !== null) checks.push(check(diskFreeGb >= diskMinGb, "Storage",
+      diskFreeGb < diskMinGb ? `${diskFreeGb} GB free, ${diskMinGb} GB needed` : ""));
   $("checks").innerHTML = checks.join("");
+  const fault = running && !cap.is_capturing ? (st.hardware_error || "") : "";
+  $("fault").style.display = fault ? "" : "none";
+  $("fault").innerHTML = fault
+    ? "<b>Recording is refused:</b><ul style=\"margin:6px 0 0 18px;padding:0\">"
+      + fault.split(" / ").map(f => `<li>${esc(f)}</li>`).join("") + "</ul>"
+    : "";
 
   if (!running) setBanner("bad", "Service " + st.state);
   else if (cap.is_capturing) setBanner("rec", `● Recording ${fmtDuration(cap.duration_seconds)}`);
+  else if (fault) setBanner("bad", "Cannot record");
   else if (!camOk) setBanner("bad", "Camera failure");
   else if (!imuOk) setBanner("bad", "IMU failure");
-  else if (diskFreeGb !== null && diskFreeGb < 1) setBanner("warn", "Storage almost full");
+  else if (diskFreeGb !== null && diskFreeGb < 2 * diskMinGb) setBanner("warn", "Storage almost full");
   else setBanner("ok", "Ready to record");
 
   if (imu) {
@@ -393,7 +404,7 @@ function refreshImage() {
 }
 
 // ── Overview + Network: device info ─────────────────────────────────────
-let diskFreeGb = null;
+let diskFreeGb = null, diskMinGb = 2;
 function pollInfo() {
   // Two independent calls: the WiFi one shells out to nmcli and can be slow,
   // it must not hold the rest of the cards back.
@@ -413,6 +424,7 @@ function showWifi(wifi) {
 
 function showSystemInfo(info) {
   diskFreeGb = info.disk_free_gb ?? null;
+  diskMinGb = info.disk_min_free_gb ?? diskMinGb;
   for (const p of ["ov", "nw"]) {
     setText(p + "-name", dash(info.device_name || info.hostname));
     if ($(p + "-ip").textContent === "—") setText(p + "-ip", dash(info.ip));

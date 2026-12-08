@@ -17,6 +17,30 @@ logger = logging.getLogger(__name__)
 
 FPS = 46
 
+# Faults that make this casquette refuse to record, beyond the IMU missing at
+# startup and the card being full. Keyed so each is set and cleared only by the
+# check that proves it, never wholesale (clearing all on one success is how a
+# live fault on another part silently disappears). Reported in this order.
+_F_CAMERA = "camera"                # did not open, or opens but gives no frame
+_F_CAMERA_OUTPUT = "camera_output"  # the last take recorded 0 frames
+_F_IMU_OUTPUT = "imu_output"        # the last take recorded 0 IMU samples
+_FAULT_ORDER = (_F_CAMERA, _F_CAMERA_OUTPUT, _F_IMU_OUTPUT)
+
+# A take shorter than this is too short to judge "0 frames / 0 samples" (a
+# start immediately followed by a stop): it is not held against the sensor.
+_MIN_TAKE_S_TO_JUDGE = 1.0
+_IMU_PROBE_S = 0.2
+
+_CAMERA_FAULT_MSG = ("camera {what}: recording is impossible. Check the camera "
+                     "ribbon, then power the casquette off and on.")
+_OUTPUT_FAULT_MSG = ("{part} recorded nothing during the last recording ({detail}) "
+                     "and did not recover: recording is disabled. Power the "
+                     "casquette off and on.")
+
+
+def _exc_text(e: BaseException) -> str:
+    return str(e) or type(e).__name__
+
 
 class RpiBackend(Backend):
     """Backend using real RPi camera and BMI088 IMU hardware."""
@@ -35,6 +59,7 @@ class RpiBackend(Backend):
         )
         self._wall_clock_start: str | None = None
         self._imu_init_error: str = ""  # why the IMU failed to init at startup
+        self._hw_faults: dict[str, str] = {}  # see _FAULT_ORDER
 
         self._sync = None
         self._camera = None
@@ -42,15 +67,15 @@ class RpiBackend(Backend):
 
     async def start(self) -> None:
         from casquette.hardware.sync import SyncManager
-        from casquette.hardware.camera import VideoCapture
 
         self._sync = SyncManager()
-        self._camera = VideoCapture(
-            self._sync, fps=FPS, exposure_us=settings.camera_exposure_us,
-        )
 
+        # Best-effort like the IMU: a missing camera used to raise out of here,
+        # leaving the daemon in ERROR — the fleet then saw a healthy casquette
+        # (no backend fault) and only learnt at the start ("daemon not ready").
+        # Now it is a named fault, and the IMU stream + API stay up.
         logger.info("Initializing camera...")
-        self._camera.init_camera()
+        self._open_camera()
 
         # IMU init is best-effort. The HAT IMU may be absent, mis-wired, or a
         # different chip across hardware revisions (older BMI088, newer
@@ -115,13 +140,91 @@ class RpiBackend(Backend):
 
         return SensorState(imu=imu, capture=self.get_capture_status())
 
+    def _open_camera(self) -> None:
+        """Open the camera and check it delivers a frame; latch _F_CAMERA if not.
+
+        A frame delivered also clears _F_CAMERA_OUTPUT: it is the proof that a
+        camera which recorded nothing last time works again."""
+        from casquette.hardware.camera import VideoCapture
+
+        cam = VideoCapture(self._sync, fps=FPS, exposure_us=settings.camera_exposure_us)
+        try:
+            cam.init_camera()
+        except Exception as e:  # noqa: BLE001
+            cam.close()
+            self._camera = None
+            self._hw_faults[_F_CAMERA] = _CAMERA_FAULT_MSG.format(
+                what=f"not detected ({_exc_text(e)})")
+            logger.error("Camera unusable — recording disabled: %s", e)
+            return
+        self._camera = cam  # kept open even without frames: the preview may say more
+        if not cam.probe_frame():
+            self._hw_faults[_F_CAMERA] = _CAMERA_FAULT_MSG.format(
+                what="opens but delivers no frames")
+            logger.error("Camera delivers no frames — recording disabled")
+            return
+        self._hw_faults.pop(_F_CAMERA, None)
+        if self._hw_faults.pop(_F_CAMERA_OUTPUT, None):
+            logger.info("Camera delivers frames again — recording re-enabled")
+
+    def _probe_imu_capture(self) -> bool:
+        """Whether a short FIFO capture yields samples — the only proof that an
+        IMU which recorded nothing works again (it answering a live read is
+        not: the take's samples come from the FIFO). The capture closes the
+        driver, so the IMU is re-detected afterwards either way."""
+        if self._imu is None:
+            return False
+        try:
+            self._sync.start()
+            self._imu.start_capture()
+            time.sleep(_IMU_PROBE_S)
+            got = len(self._imu.stop().accel) > 0
+        except Exception as e:  # noqa: BLE001
+            logger.warning("IMU probe failed: %s", e)
+            got = False
+        finally:
+            self._sync.reset()
+        self._imu = self._detect_imu()
+        return got
+
+    def _judge_take(self, duration_s: float, frames: int, imu_samples: int) -> None:
+        """Latch a fault for a part that recorded nothing over a real take, so
+        the next start is refused instead of losing take after take. The camera
+        is cleared by _open_camera's frame probe (run right after this, on the
+        reopen), the IMU by a short FIFO probe here."""
+        if duration_s < _MIN_TAKE_S_TO_JUDGE:
+            return
+        if frames == 0:
+            self._hw_faults[_F_CAMERA_OUTPUT] = _OUTPUT_FAULT_MSG.format(
+                part="the camera", detail=f"0 frames in {duration_s:.1f} s")
+        else:
+            self._hw_faults.pop(_F_CAMERA_OUTPUT, None)
+        if imu_samples == 0:
+            self._hw_faults[_F_IMU_OUTPUT] = _OUTPUT_FAULT_MSG.format(
+                part="the IMU", detail=f"0 samples in {duration_s:.1f} s")
+        else:
+            self._hw_faults.pop(_F_IMU_OUTPUT, None)
+
     @property
     def hardware_error(self) -> str:
-        if self._running and self._imu is None:
-            why = f" ({self._imu_init_error})" if self._imu_init_error else ""
-            return (f"IMU not detected at startup{why}: recording is impossible. "
-                    "Check the IMU wiring, then restart the casquette service.")
-        return super().hardware_error  # free space on the card
+        """Why this casquette must not record right now ("" = fine).
+
+        Every live fault, in a fixed order — the full card first (measured
+        live), then the camera, the IMU missing at startup, and the parts that
+        recorded nothing last time — so fixing one and still being refused never
+        comes without a clue about the next."""
+        faults = []
+        disk = super().hardware_error  # free space on the card
+        if disk:
+            faults.append(disk)
+        if self._running:
+            faults += [self._hw_faults[k] for k in _FAULT_ORDER[:1] if k in self._hw_faults]
+            if self._imu is None:
+                why = f" ({self._imu_init_error})" if self._imu_init_error else ""
+                faults.append(f"IMU not detected{why}: recording is impossible. "
+                              "Check the IMU wiring, then power the casquette off and on.")
+            faults += [self._hw_faults[k] for k in _FAULT_ORDER[1:] if k in self._hw_faults]
+        return " / ".join(faults)
 
     async def start_capture(self, session_dir: Path) -> None:
         if self._capturing:
@@ -132,6 +235,8 @@ class RpiBackend(Backend):
                 "(init failed at startup — camera stream still works, "
                 "but recording requires the IMU)."
             )
+        if self._camera is None:
+            raise RuntimeError(f"Cannot capture: {self.hardware_error or 'camera not available'}")
         self._refuse_if_disk_full()
 
         self._capture_session_dir = session_dir
@@ -247,21 +352,22 @@ class RpiBackend(Backend):
 
         self._sync.reset()
 
+        self._judge_take(duration, len(frame_timestamps), len(imu_samples.accel))
+
         # Re-initialize hardware for next capture.
         # NOTE: this runs synchronously inside stop_capture, so the caller
         # (and the /api/sync/stop RPC) waits for camera/IMU bring-up. If the
         # DEBUG timing below shows this dominates the stop budget, it could be
         # deferred off the event loop (grabette does this via loop.call_soon).
         _t = time.monotonic()
-        from casquette.hardware.camera import VideoCapture
-        self._camera = VideoCapture(
-            self._sync, fps=FPS, exposure_us=settings.camera_exposure_us,
-        )
-        self._camera.init_camera()
+        self._open_camera()  # never raises; the frame probe may clear camera_output
         t_phases["camera_reinit"] = (time.monotonic() - _t) * 1000
         _t = time.monotonic()
         # Re-detect (already initialized on return); graceful None if it vanished.
         self._imu = self._detect_imu()
+        if _F_IMU_OUTPUT in self._hw_faults and self._probe_imu_capture():
+            logger.info("IMU records samples again — recording re-enabled")
+            self._hw_faults.pop(_F_IMU_OUTPUT, None)
         t_phases["imu_reinit"] = (time.monotonic() - _t) * 1000
 
         self._capture_session_dir = None

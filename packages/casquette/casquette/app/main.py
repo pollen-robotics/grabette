@@ -459,6 +459,17 @@ async def lifespan(app: FastAPI):
                 return None
             return tm.last_episode_issues()
 
+        def _fault_report() -> str:
+            """Why this casquette cannot record, for the heartbeat ("" = it can).
+            A daemon that is not running has no backend fault to report, but
+            cannot record either: say so, instead of passing for healthy."""
+            d = get_daemon_instance()
+            if d is None:
+                return "casquette service starting"
+            if d.state != DaemonState.RUNNING:
+                return f"casquette service {d.state.value}" + (f": {d._error}" if d._error else "")
+            return getattr(d.backend, "hardware_error", "") or ""
+
         def _storage_report():
             """(free GB, minimum GB to record) on the data card, or None."""
             from casquette.disk import GB, free_bytes
@@ -480,7 +491,7 @@ async def lifespan(app: FastAPI):
             activity_provider=_device_activity,
             # Hardware faults (no IMU): the device refuses to record, and the
             # fleet must know BEFORE a start, not discover it from missing data.
-            fault_provider=lambda: getattr(_daemon.backend, "hardware_error", "") if _daemon else "",
+            fault_provider=_fault_report,
             last_episode_provider=_last_episode_report,
             storage_provider=_storage_report,
         )
