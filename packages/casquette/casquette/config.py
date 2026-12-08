@@ -52,6 +52,9 @@ class Settings(BaseSettings):
 
     # Data
     data_dir: Path = Path.home() / "casquette-data"
+    # Recording is refused below this much free space on the data card (same
+    # threshold as grabette): a take that runs the card dry corrupts the episode.
+    min_free_disk_gb: float = 2.0
 
     # Camera
     camera_fps: int = 46

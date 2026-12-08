@@ -133,6 +133,9 @@ class RelayClient:
         # that failed at T0 is reported too (issue "start_failed"), so the fleet
         # can tell the operator this device is missing from the take.
         last_episode_provider: Optional[Callable[[], Optional[tuple[str, list[str]]]]] = None,
+        # (free GB, minimum GB to record) on the data card, or None. Lets the
+        # fleet show the storage pill and warn before the device refuses.
+        storage_provider: Optional[Callable[[], Optional[tuple[float, float]]]] = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.token_provider = token_provider
@@ -147,6 +150,7 @@ class RelayClient:
         self.activity_provider = activity_provider
         self.fault_provider = fault_provider
         self.last_episode_provider = last_episode_provider
+        self.storage_provider = storage_provider
         self._last_reported_rev: Optional[int] = None  # last task revision sent to the fleet
         # Token of the last register: on an account switch the fleet may hold a
         # stale entry for us that polls fine, so a new token forces a re-register.
@@ -312,6 +316,14 @@ class RelayClient:
                         if last:
                             params["last_episode"] = last[0]
                             params["last_issues"] = ",".join(last[1])
+                    if self.storage_provider is not None:  # one statvfs, cheap
+                        try:
+                            storage = self.storage_provider()
+                        except Exception:
+                            storage = None
+                        if storage is not None:
+                            params["disk_free"] = round(storage[0], 1)
+                            params["disk_min"] = storage[1]
                     try:
                         async with session.post(
                             f"{self.base_url}/api/devices/heartbeat",

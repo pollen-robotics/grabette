@@ -426,9 +426,9 @@ function showSystemInfo(info) {
 
 // Health card — mirrors grabette's (_ov_health_card / _ov_battery): battery
 // green when charging or > 40 %, orange above BATT_WARN, red below; storage
-// orange when low, red with a red card border when nearly full.
+// orange when low, red with a red card border when full — below the device's
+// min_free_disk_gb, where it refuses to record (orange from twice that).
 const BATT_WARN = 25;
-const DISK_MIN_GB = 2, DISK_LOW_GB = 4;  // grabette's min_free_disk_gb and its ×2 "low"
 function showHealth(info) {
   const pct = info.battery_pct, charging = info.battery_charging;
   if (pct == null) setText("ov-batt", "—");
@@ -436,12 +436,13 @@ function showHealth(info) {
                charging || pct > 40 ? "good" : pct > BATT_WARN ? "warntxt" : "badtxt");
   const t = info.cpu_temp_c;
   setText("ov-temp", dash(t, " °C"), t == null ? "" : t >= 80 ? "badtxt" : t >= 70 ? "warntxt" : "");
-  const total = info.disk_total_gb, free = info.disk_free_gb;
+  const total = info.disk_total_gb, free = info.disk_free_gb, min = info.disk_min_free_gb ?? 2;
   $("ov-disk-label").textContent = total ? `Space left (card: ${total} GB)` : "Space left";
-  const full = free != null && free < DISK_MIN_GB;
+  const full = free != null && free < min;
   if (free == null) setText("ov-disk", "—");
-  else setText("ov-disk", full ? `⚠ ${free.toFixed(1)} GB · almost full` : `${free.toFixed(1)} GB`,
-               full ? "badtxt" : free < DISK_LOW_GB ? "warntxt" : "");
+  else setText("ov-disk", full ? `⚠ ${free.toFixed(1)} GB · full` : `${free.toFixed(1)} GB`,
+               full ? "badtxt" : free < 2 * min ? "warntxt" : "");
+  $("ov-disk").title = full ? `Recording needs ${min} GB free. Upload and delete episodes to free space.` : "";
   $("ov-health").style.border = full ? "2px solid var(--bad)" : "";
 }
 

@@ -56,6 +56,7 @@ class MockBackend(Backend):
     async def start_capture(self, session_dir: Path) -> None:
         if self._capturing:
             raise RuntimeError("Already capturing")
+        self._refuse_if_disk_full()
         self._capturing = True
         self._capture_start = time.time()
         self._capture_session_dir = session_dir

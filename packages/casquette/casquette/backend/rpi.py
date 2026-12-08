@@ -121,7 +121,7 @@ class RpiBackend(Backend):
             why = f" ({self._imu_init_error})" if self._imu_init_error else ""
             return (f"IMU not detected at startup{why}: recording is impossible. "
                     "Check the IMU wiring, then restart the casquette service.")
-        return ""
+        return super().hardware_error  # free space on the card
 
     async def start_capture(self, session_dir: Path) -> None:
         if self._capturing:
@@ -132,6 +132,7 @@ class RpiBackend(Backend):
                 "(init failed at startup — camera stream still works, "
                 "but recording requires the IMU)."
             )
+        self._refuse_if_disk_full()
 
         self._capture_session_dir = session_dir
         self._wall_clock_start = datetime.now(timezone.utc).isoformat()
