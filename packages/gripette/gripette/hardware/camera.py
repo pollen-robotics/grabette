@@ -14,6 +14,7 @@ one (the policy would act on garbage), so:
 import io
 import logging
 import threading
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -85,28 +86,46 @@ class CameraCapture:
         logger.info("Camera started: %dx%d (%s mode)", *self.resolution, self.mode)
 
     def capture_jpeg(self) -> bytes:
-        """Capture a single JPEG frame. Thread-safe.
+        """Capture a single JPEG frame. Thread-safe. See capture_frame()."""
+        return self.capture_frame()[0]
+
+    def capture_frame(self) -> tuple[bytes, float]:
+        """Capture a single JPEG frame and its exposure time. Thread-safe.
+
+        Returns (jpeg, sensor_time_s). sensor_time_s is libcamera's
+        SensorTimestamp — when the first row of the frame was exposed — in
+        seconds on the kernel clock. On a Pi (which never suspends) that is
+        the same clock as time.monotonic(), so it is directly comparable to
+        the service's other timestamps. It is NOT the time this call returned:
+        it excludes the wait for the next sensor frame, ISP and JPEG encode.
 
         Raises CameraError if the sensor delivers nothing within
         CAPTURE_TIMEOUT_S — never blocks forever, never fakes a frame.
         """
         if self._mock:
-            return _generate_mock_jpeg(self.resolution)
+            return _generate_mock_jpeg(self.resolution), time.monotonic()
         with self._lock:
-            # capture_array is thread-safe with the lock. Plain (wait=True)
-            # capture_array blocks FOREVER when the stack is wedged; the
-            # job + bounded wait turns that into a loud error.
+            # capture_request is thread-safe with the lock. Plain (wait=True)
+            # capture blocks FOREVER when the stack is wedged; the job +
+            # bounded wait turns that into a loud error.
             # (Picamera2.wait(job, timeout=...) requires picamera2 >= 0.3.10.)
-            job = self._picam2.capture_array("main", wait=False)
+            job = self._picam2.capture_request(wait=False)
             try:
-                array = self._picam2.wait(job, timeout=CAPTURE_TIMEOUT_S)
+                request = self._picam2.wait(job, timeout=CAPTURE_TIMEOUT_S)
             except TimeoutError as e:
                 raise CameraError(
                     f"no frame from sensor within {CAPTURE_TIMEOUT_S:.0f}s — "
                     "camera stack wedged; restart the gripette service"
                 ) from e
+            # A request holds a pipeline buffer: copy out what we need and
+            # hand it back at once, or the pipeline runs out of buffers.
+            try:
+                array = request.make_array("main")
+                sensor_ns = request.get_metadata()["SensorTimestamp"]
+            finally:
+                request.release()
         # Encode to JPEG outside the lock (CPU-bound, no hardware contention)
-        return _encode_jpeg(array, self.quality)
+        return _encode_jpeg(array, self.quality), sensor_ns / 1e9
 
     def stop(self) -> None:
         if self._picam2 is None:
