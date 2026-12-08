@@ -43,7 +43,7 @@ uv run --package grabette python main.py
 
 ### Raspberry Pi
 
-**Recommended: flash the prebuilt image.** Download `image_<date>-grabetteos-<version>.zip` from the [latest grabette-os release](https://github.com/pollen-robotics/grabette-os/releases/latest) and flash it with the Raspberry Pi Imager ("Use custom"; no customisation is possible, none is needed). Then set the WiFi with the [Bluetooth tool](https://pollen-robotics.github.io/grabette/#wifi) and SSH in as `pollen` (password `root`); the hostname is `grabette-<serial digits>`. Everything below (deps, venv, overlays, speaker, NTP, udev rules, systemd services) is already baked in; the image is a right hand with the Gemini 305 by default (edit `/etc/grabette/env` otherwise). Only the [angle calibration](#calibration) is left to do. Details: [Build your own](../../docs/source/build_your_own.md#flash-the-raspberry-pi).
+**Recommended: flash the prebuilt image.** Download `image_<date>-grabetteos-<version>.zip` from the [latest grabette-os release](https://github.com/pollen-robotics/grabette-os/releases/latest) and flash it with the Raspberry Pi Imager ("Use custom"; no customisation is possible, none is needed). Then set the WiFi with the [Bluetooth tool](https://pollen-robotics.github.io/grabette/?device=grabette#wifi) and SSH in as `pollen` (password `root`); the hostname is `grabette-<serial digits>`. Everything below (deps, venv, overlays, speaker, NTP, udev rules, systemd services) is already baked in; the image is a right hand with the Gemini 305 by default (edit `/etc/grabette/env` otherwise). Only the [angle calibration](#calibration) is left to do. Details: [Build your own](../../docs/source/build_your_own.md#flash-the-raspberry-pi).
 
 The rest of this section is the **manual install** on a stock Raspberry Pi OS.
 
@@ -73,6 +73,7 @@ sudo cp config/config.txt /boot/firmware
 make install-audio                 # builds the speaker's devicetree overlay — before the reboot
 make install-netdev
 make install-i2c-fix               # lets the dashboard's angle-sensor "Diagnose" popup apply its fixes
+make install-poweroff install-reboot  # lets the dashboard's Power off and Reboot buttons work
 sudo reboot
 ```
 
@@ -156,7 +157,15 @@ Three behavioural differences worth knowing before recording:
   episode is therefore indistinguishable from an upright one, and
   `metadata.json` records `"image_orientation": "rotate_180_in_capture"`. Set
   `GRABETTE_ORBBEC_ROTATE_180=false` for a rig that carries it upright. The
-  URDF describes the corrected frame, so it must NOT also gain a 180 deg roll.
+  URDF frames `<side>_dcam_left` / `<side>_dcam_right` are the camera's own
+  eyes with the axes of the saved (rotated) image: their positions follow the
+  eyes (upside down, the left eye `r_dcam_left` is the inner one, the one that
+  records `dcam_left.mp4`), and their orientation must NOT also gain a 180 deg
+  roll. Their depth along the optical axis is measured, not CAD: dcam frames
+  moved 13.240 mm back along the optical axis by hand (2026-12-07, hand-eye of
+  a right Grabette; the left uses the same value, uncalibrated); re-apply with
+  grabette-policy `robots/openarm/openarm_gripette_model/dcam_depth.py` after an
+  Onshape re-export, or move into Onshape.
 - **Passive stereo, IR-cut, no projector.** It needs a lit, textured workspace
   and degrades first when either runs short. `GRABETTE_ORBBEC_IR_EXPOSURE_US`
   (with `GRABETTE_ORBBEC_IR_GAIN`) pins a shorter IR exposure to reduce motion
@@ -358,6 +367,7 @@ Tasks, recording sessions, uploads and dataset creation (SLAM → LeRobot) are d
 - [Configuration](docs/configuration.md) — environment variables and the robot-frame angle convention.
 - [Data format](docs/data_format.md) — episode layout, calibration & geometry, IMU format, synchronization.
 - [Bluetooth WiFi setup](docs/bluetooth_setup.md) — headless WiFi provisioning over BLE.
+- [Benchmarks](benchmarks/README.md) — checking a capture PR against develop on real grabettes: holes, angles, start, sync.
 
 ## Related packages
 

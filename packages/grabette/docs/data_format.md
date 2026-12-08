@@ -14,10 +14,11 @@ Two-level hierarchy: **sessions** (named groups) containing **episodes** (indivi
     └── 20260310_143052/                # One episode
         ├── raw_video.mp4               # Primary RPi cam, H.264 (1296x972 @ 46fps)
         ├── frame_timestamps.json       # Per-frame timestamps for raw_video
+        ├── raw_video.frames.json       # Primary-video frame provenance and alignment checks
         ├── dcam_imu.json               # depth-cam IMU: accel + gyro + rotation (200Hz, OAK-D only)
         ├── angle_data.json             # AS5600L joint angles (~85–100Hz)
         ├── rpi_camera_intrinsics.json  # Fisheye KB8 calibration for the primary cam
-        ├── frames.json                 # URDF-derived frame transforms, incl. T_camera_in_oak_l
+        ├── frames.json                 # URDF-derived frame transforms, incl. T_camera_in_dcam_left
         ├── dcam_left.mp4               # depth-cam left, rectified mono H.264 (default 640×400)
         ├── dcam_right.mp4              # depth-cam right, rectified (OAK-D only; never consumed)
         ├── dcam_depth.mkv              # depth, lossless FFV1 16-bit uint16 mm (PNG dir dcam_depth/ kept only if packing fails)
@@ -51,7 +52,7 @@ downstream consumes it).
 Added by the rpi backend at capture stop:
 
 - **Camera intrinsics** — `rpi_camera_intrinsics.json`, copied from `config/rpi_camera_intrinsics.json` (KannalaBrandt8 fisheye model, ~0.32px reproj). Ships as a single canonical file for all devices; per-device calibration is a separate open task.
-- **Camera ↔ depth-camera geometry** — `frames.json`, computed from `urdf/grabette_{hand}/robot.urdf` at capture stop. Contains each frame's 4×4 transform in the `grip_r` link frame (`camera`, `oak_l`, `oak_r`, `gripper_center`, `thumb_tip`) plus the pre-composed `T_camera_in_oak_l` (so SLAM poses produced in the `oak_l` frame can be re-expressed in the primary camera frame without URDF parsing on the consumer side).
+- **Camera ↔ depth-camera geometry** — `frames.json`, computed from `urdf/grabette_{hand}/robot.urdf` at capture stop. Contains (`"format": 2`) each frame's 4×4 transform in the root link `parent_link` (`r_grip` / `l_grip`), keyed by the side-prefixed model name (`r_camera`, `r_dcam_left`, `r_dcam_right`, `r_gripper_center`, `r_thumb_tip` on a right hand, `l_` on a left one), plus the pre-composed `T_camera_in_dcam_left` (so SLAM poses produced in the depth camera's left-eye frame, the eye recording `dcam_left.mp4`, can be re-expressed in the primary camera frame without URDF parsing on the consumer side). Names come from `grabette/names.py`. The dcam frames sit at the measured optical depth (moved 13.240 mm back along the optical axis by hand on 2026-12-07, hand-eye; see the README Orbbec section). Format 2 was never written by a model without that move, so a format-2 `<s>_dcam_*` / `T_camera_in_dcam_left` always means the depth-corrected eye. Episodes recorded before the side prefixes have format 1 (no `format` key; `frames_in_grip_r` with unprefixed `camera`, `oak_l`, `oak_r`, ... and `T_camera_in_oak_l`, `parent_link` `grip_r` even on a left hand); `grabette.hardware.frames.read_frames_payload(payload, hand=None)` reads both formats into format 2: camera / gripper_center / thumb_tip keep their values under the new names; the OAK-era `oak_l` / `oak_r` / `T_camera_in_oak_l` are the OAK-D CAD eyes even in Orbbec episodes, so they are kept verbatim under `legacy_oak` and the dcam keys are `null`. The side comes from `urdf_source`, else from `hand` (metadata.json), else it raises; an unknown `format` raises.
 - **URDF traceability** — `metadata.json.urdf` records which URDF was used (`grabette_left` / `grabette_right`).
 - **Which camera recorded it** — `metadata.json.depth_camera`, e.g.
   `{"model": "gemini305", "name": "Orbbec Gemini 305", "serial": "CV275610003C",
@@ -79,6 +80,70 @@ All sensor streams share a common `SyncManager` clock based on `time.monotonic()
 - **Contention prevention**: `_capturing` flag blocks daemon I2C reads during recording
 - **Stop order**: IMU/depth first, then camera (camera stop includes ffmpeg muxing)
 - **IMU brackets video**: IMU starts before first frame, stops before last — required by the downstream SLAM/VIO pipeline
+
+### Primary-camera frame timestamps
+
+`frame_timestamps.json` remains a list of capture times in milliseconds on the
+shared episode clock. Each entry corresponds to a picture written to
+`raw_video.mp4`, in presentation order. It is not a list of preview callbacks:
+a callback may precede encoder startup, or the encoder may still drain pictures
+after capture stops.
+
+The recorder only uses public picamera2 API. `Picamera2.post_callback` records
+the `SensorTimestamp` of every camera frame; the output receives each written
+picture's PTS. The constant offset between PTS and sensor time is not assumed
+(how picamera2 derives the PTS varies between versions). The encoder's own
+PTS origin (picamera2's `firsttimestamp`) is used when all of the first 10
+written pictures then fall on camera frames, to within 2 µs. Otherwise the
+offset is found by matching those pictures against the camera frames, and must
+be unique. Each written picture then gets the sensor time at
+PTS + offset, published only after the picture is written. Output delivery
+time is never substituted for a missing capture time, and missing pictures are
+not filled or resampled. A PTS that does not follow the sensor clock, or an
+ambiguous offset, makes alignment invalid rather than guessed.
+
+`raw_video.frames.json` stores `frames` with `frame_index`,
+`sensor_timestamp_ns`, `encoder_pts_us`, and `timestamp_ms`, plus an `alignment`
+summary also available as `metadata.json.video_timestamp_alignment`
+(`source`: `encoded_output_pts_matched_sensor_timestamp_v2`).
+The summary compares the video picture count, written-output count, and mapped
+timestamp count. It also records `camera_frame_count` (frames the camera
+delivered during the recording), `pts_offset_us` (the offset found),
+`pts_offset_source` (`encoder_first_timestamp` or `matched`),
+`pts_offset_candidates` (how many offsets matching alone would accept: above 1,
+it could not have decided without the encoder origin), and
+`unwritten_camera_frame_count`: camera frames between the first and last
+written picture that the encoder never emitted. Frames before the first or
+after the last written picture are not counted. None of these add timestamps
+to the saved list.
+`writer_queue_peak` is the most encoded pictures that waited at once to be
+written to disk. Writes go through a queue of 300 pictures (~6 s) so that an
+SD-card stall doesn't hold up the camera; a peak at 300 means the queue filled
+and the camera may have dropped frames again.
+`reordered_output_count` is the number of pictures the hardware encoder handed
+back after a later one (seen: 2 in 6934 pictures). The writer holds the 3 most
+recent pictures and writes them in PTS order, which is the encoded stream's
+order (the encoder makes no B-frames), so these are put back in place and the
+video stays decodable and in sync. A picture more than 3 places late, or a
+B-frame, makes alignment invalid.
+`software_versions` records the `picamera2`, `ffmpeg` and `ffprobe` versions the
+take was recorded with (`null` when one could not be read), so that invalid
+takes can be traced to an update of one of them.
+
+`errors` keeps the text of the first 10 errors; `error_count` counts them all.
+
+An unknown output PTS, non-increasing mapped times, failed output writes, a
+`raw_video.frames.json` that cannot be written, or a count/order mismatch makes
+alignment invalid. The take is still a normal stop: every stream is stopped,
+the episode is filed in its task, and the deferred finalizer writes its files
+with `valid: false` and plays the error cue once. The stop returns a status
+with `valid: false` instead of an error, whether it came from the REST API, the
+button, the fleet or a scheduled stop. The raw `.h264` is kept for diagnosis
+(on a valid take it is deleted once `raw_video.frames.json` is written). The
+dashboard shows the episode with the `video_sync` issue, and the upload
+screens it out (reported as missing `valid video timestamps`).
+This checks frame-to-timestamp correspondence; it does not prevent capture
+gaps or turn the MP4 into a variable-frame-rate recording.
 
 ## Data pipeline
 

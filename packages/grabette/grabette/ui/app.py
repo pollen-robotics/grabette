@@ -17,6 +17,8 @@ import gradio as gr
 from PIL import Image, ImageSequence
 
 from grabette.config import settings
+from grabette.disk import storage_level
+from grabette.task import episode_issues
 from grabette.hardware import i2c_diag
 from grabette.ui.api_client import GrabetteClient
 from grabette.ui.summary import recording_summary
@@ -1526,6 +1528,10 @@ def _ov_checks(cap: dict | None, cam: dict | None, dcam: dict | None,
         issues.append(("warn", _TS_DEPTH, f"{label} starting"))
     if (angle or {}).get("error"):
         issues.append(("fail", _TS_ANGLE, "Gripper angle sensors not working"))
+    # No part at fault and nothing Troubleshooting can fix: no section, so it
+    # is listed as a problem without a chip or a tab of its own.
+    if cap.get("storage_error"):
+        issues.append(("fail", None, cap["storage_error"]))
     blocked = cap.get("blocked_reason")
     # The calibration has its own callout (_calibration_prompt).
     if (blocked and not cap.get("needs_calibration")
@@ -1581,11 +1587,12 @@ def _ov_checks_html(issues: list[tuple[str, str | None, str]] | None,
             f'<span style="color:{color};font-weight:700;">{mark}</span>'
             f'<span style="opacity:.75;">{html.escape(label)}</span>'
             + (f'<strong>{state}</strong>' if state else "") + '</span>')
-    # Refused with no part at fault: the device is busy.
+    # Refused with no part at fault: the device is busy. (A full card is a
+    # "fail": it is in the red problems callout instead, not repeated here.)
     notes = "".join(
         '<div style="font-size:.82rem;opacity:.75;margin-top:.35rem;">'
         f'{html.escape(t)}</div>'
-        for _, s, t in issues or () if s is None)
+        for level, s, t in issues or () if s is None and level != "fail")
     return (f'<div class="gb-checks-state gb-checks-{kind}">'
             '<div style="display:flex;flex-wrap:wrap;gap:.4rem;">'
             + "".join(chips) + f'</div>{notes}</div>')
@@ -1888,18 +1895,57 @@ def _ov_health_card(info: dict | None) -> str:
     info = info or {}
     batt, color = _ov_battery(info)
     temp = f"{info['cpu_temp_c']} °C" if "cpu_temp_c" in info else "—"
-    if "disk_free_gb" in info:
-        total = info.get("disk_total_gb")
-        storage = (f"{total - info['disk_free_gb']:.1f} / {total} GB used"
-                   if total else f"{info['disk_free_gb']} GB free")
-    else:
-        storage = "—"
+    (storage_label, storage), storage_color, card = _ov_storage(info), "", _OV_CARD
+    level = storage_level(info.get("disk_free_gb"),
+                          info.get("disk_min_free_gb", settings.min_free_disk_gb))
+    if level == "low":
+        storage_color = "#f97316"
+    elif level == "full":
+        # The device refuses to record: the card says so before anyone presses.
+        storage, storage_color = f"⚠ {storage} · full", "#ef4444"
+        card += "border:2px solid #ef4444;"
     return (
-        f'<div style="{_OV_CARD}">'
+        f'<div class="gb-health-{level}" style="{card}">'
         + _ov_row("Battery", batt, color)
         + _ov_row("Temperature", temp)
-        + _ov_row("Storage", storage)
+        + _ov_row(storage_label, storage, storage_color)
         + "</div>"
+    )
+
+
+def _ov_storage(info: dict) -> tuple[str, str]:
+    """(label, value) for what is left on the card — what a recording can
+    still land in. The card's size goes in the label to keep the value short."""
+    total = info.get("disk_total_gb")
+    label = f"Space left (card: {total:g} GB)" if total else "Space left"
+    if "disk_free_gb" not in info:
+        return label, "—"
+    return label, f"{info['disk_free_gb']:.1f} GB"
+
+
+def _storage_popup_card(info: dict | None) -> str:
+    """The "SD card full" popup card ("" = not full), shown on every page
+    next to the battery one: the device refuses to record until space is
+    freed, and the operator holding it may be looking at any page."""
+    info = info or {}
+    min_gb = info.get("disk_min_free_gb", settings.min_free_disk_gb)
+    if storage_level(info.get("disk_free_gb"), min_gb) != "full":
+        return ""
+    return _popup_card(
+        "SD card full",
+        f"{info['disk_free_gb']:.1f} GB left — recording needs {min_gb:g} GB. "
+        "Upload and delete episodes to free space.")
+
+
+def _popup_card(title: str, text: str) -> str:
+    """One red warning card of the bottom-right popup (battery, storage)."""
+    return (
+        "<div style='background:#fef2f2;border:1px solid #fca5a5;border-radius:12px;"
+        "padding:16px 20px;max-width:260px;box-shadow:0 4px 20px rgba(0,0,0,0.15);'>"
+        "<div style='font-weight:700;color:#dc2626;font-size:1rem;"
+        f"margin-bottom:4px;'>{html.escape(title)}</div>"
+        f"<div style='font-size:0.88rem;color:#7f1d1d;'>{html.escape(text)}</div>"
+        "</div>"
     )
 
 
@@ -2247,17 +2293,139 @@ _LIVE_VIEW_ENABLED = False
 _EP_MIN_SECONDS = 2.0
 
 
+_DROP_SUFFIX = "_frames_dropped"
+
+
 def _episode_status(ep: dict) -> str:
     """One cell: the worst thing this episode's own counters admit to."""
-    if not ep.get("metadata_ok", True):
-        return "✗ metadata"
-    if not ep.get("has_video", True) or not ep.get("frame_count"):
-        return "✗ camera"
-    if not ep.get("angle_sample_count"):
-        return "✗ angles"
+    issues = episode_issues(ep)
+    if issues and not issues[0].endswith(_DROP_SUFFIX):
+        return f"✗ {issues[0].replace('_', ' ')}"
+    if issues:
+        return f"✗ {', '.join(i.removesuffix(_DROP_SUFFIX) for i in issues)} frames dropped"
     if float(ep.get("duration_seconds") or 0) < _EP_MIN_SECONDS:
         return "⚠ very short"
     return "✓ ok"
+
+
+_ISSUE_TEXT = {
+    "metadata": "Its metadata.json is missing or unreadable.",
+    "stop_failed": "It could not be saved when it stopped (often a full SD card).",
+    "camera": "The camera recorded no video.",
+    "video_sync": "The video frames could not be matched to their capture times: "
+                  "the video is likely out of sync.",
+    "angles": "No gripper angles were recorded.",
+}
+
+
+def _issue_text(issue: str) -> str:
+    if issue.endswith(_DROP_SUFFIX):
+        stream = issue.removesuffix(_DROP_SUFFIX)
+        return f"The {stream} camera dropped frames: the videos are likely out of sync."
+    return _ISSUE_TEXT.get(issue, issue)
+
+
+def _last_recording_popup(last: dict | None):
+    """Popup for the last recording's issues, from /api/episodes/last."""
+    last = last or {}
+    ep = last.get("episode") if last.get("settled") else None
+    issues = episode_issues(ep) if ep else []
+    if not issues:
+        return gr.update(visible=False)
+    items = "".join(f"<li>{html.escape(_issue_text(i))}</li>" for i in issues)
+    eid = html.escape(str(ep.get("episode_id", "?")))
+    body = (
+        f"<div class='gb-lastrec' data-ep='{eid}' "
+        "style='position:fixed;bottom:24px;right:24px;z-index:9999;"
+        "background:#fef2f2;border:1px solid #fca5a5;border-radius:12px;"
+        "padding:16px 20px;max-width:260px;"
+        "box-shadow:0 4px 20px rgba(0,0,0,0.15);'>"
+        "<button type='button' class='gb-lastrec-close' aria-label='Dismiss' "
+        "style='position:absolute;top:2px;right:2px;width:36px;height:36px;"
+        "padding:0;border:none;background:transparent;cursor:pointer;"
+        "touch-action:manipulation;color:#7f1d1d;font-size:1.3rem;"
+        "line-height:1;'>×</button>"
+        "<div style='font-weight:700;color:#dc2626;font-size:1rem;"
+        "margin:0 24px 4px 0;'>Last recording failed</div>"
+        "<ul style='font-size:0.88rem;color:#7f1d1d;margin:0 0 6px;"
+        f"padding-left:18px;'>{items}</ul>"
+        "<div style='font-size:0.8rem;color:#7f1d1d;'>"
+        f"Episode {eid}.</div>"
+        "<button type='button' class='gb-lastrec-delete' "
+        "style='margin-top:10px;padding:6px 12px;border-radius:8px;"
+        "border:1px solid #dc2626;background:#dc2626;color:#fff;"
+        "font-size:0.85rem;font-weight:600;cursor:pointer;"
+        "touch-action:manipulation;'>Delete this episode</button>"
+        "</div>"
+    )
+    return gr.update(visible=True, value=body)
+
+
+# Popup buttons and stacking above the battery popup. The popup is re-rendered
+# every few seconds, so state goes through CSS rules, not the element itself.
+_LAST_REC_INIT_JS = """
+() => {
+  if (window.__grabetteLastRec) { return; }
+  window.__grabetteLastRec = true;
+  var KEY = 'grabette-dismissed-episodes';
+  var ids = [];
+  try { ids = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { ids = []; }
+  var style = document.createElement('style');
+  document.head.appendChild(style);
+  function render() {
+    style.textContent = '.gb-lastrec{bottom:var(--gb-lastrec-bottom,24px)!important}\\n'
+      + ids.map(function (id) {
+        return '.gb-lastrec[data-ep="' + CSS.escape(id) + '"]{display:none!important}';
+      }).join('\\n');
+  }
+  render();
+  var lastBottom = '';
+  setInterval(function () {
+    var batt = document.querySelector('.gb-batt');
+    var h = batt ? batt.getBoundingClientRect().height : 0;
+    var bottom = (h > 0 ? 24 + h + 12 : 24) + 'px';
+    if (bottom !== lastBottom) {
+      document.documentElement.style.setProperty('--gb-lastrec-bottom', bottom);
+      lastBottom = bottom;
+    }
+  }, 300);
+  function hide(id) {
+    if (ids.indexOf(id) < 0) { ids = ids.concat([id]).slice(-20); }
+    try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch (err) {}
+    render();
+  }
+  function popupButton(e, cls) {
+    var t = e.target && e.target.nodeType === 3 ? e.target.parentElement : e.target;
+    var x = t && t.closest && t.closest(cls);
+    var box = x && x.closest('.gb-lastrec');
+    return box && box.dataset.ep ? box.dataset.ep : null;
+  }
+  // pointerup too: some mobile browsers drop the click after a tap.
+  function dismiss(e) {
+    var id = popupButton(e, '.gb-lastrec-close');
+    if (id) { hide(id); }
+  }
+  document.addEventListener('click', dismiss, true);
+  document.addEventListener('pointerup', dismiss, true);
+  // One tap fires both: ignore the second, right after the dialog closes.
+  var lastDelete = 0;
+  function onDelete(e) {
+    var id = popupButton(e, '.gb-lastrec-delete');
+    if (!id || Date.now() - lastDelete < 1000) { return; }
+    var ok = window.confirm('Delete episode ' + id + '? This cannot be undone.');
+    lastDelete = Date.now();
+    if (!ok) { return; }
+    fetch('/api/episodes/' + encodeURIComponent(id), {method: 'DELETE'})
+      .then(function (r) {
+        if (!r.ok) { throw new Error('HTTP ' + r.status); }
+        hide(id);
+      })
+      .catch(function (err) { window.alert('Could not delete episode ' + id + ': ' + err.message); });
+  }
+  document.addEventListener('click', onDelete, true);
+  document.addEventListener('pointerup', onDelete, true);
+}
+"""
 
 
 def _ep_header_html(description: str = "", api_down: bool = False) -> str:
@@ -2786,11 +2954,15 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         must_calib = bool((cap or {}).get("needs_calibration")
                           and not (angle or {}).get("error"))
         failing = any(level == "fail" for level, _, _ in issues or ())
+        # A full card has nothing to troubleshoot: listed, but no button.
+        part_failing = any(level == "fail" and section
+                           for level, section, _ in issues or ())
         return (_ov_checks_html(issues,
                                 bool((cap or {}).get("blocked_reason"))),
                 _ov_problems_html(issues),
                 gr.update(visible=failing),
-                gr.update(visible=must_calib))
+                gr.update(visible=must_calib),
+                gr.update(visible=part_failing))
 
     def _ts_gone(classes: list[str], shown: bool) -> dict:
         """Shown and hidden with a class, for the same reason as the
@@ -2884,28 +3056,17 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         msg = f"⛔ {res['error']}" if failed else ""
         return (msg, *ts_sections()[:-1])
 
-    def _ts_pw(shown: bool, **kw):
-        return gr.update(**_ts_gone(["gb-ts-pw"], shown), **kw)
+    def on_ts_rgb_reboot():
+        """Reboot so the firmware looks for the RGB camera again. No password:
+        the sudoers grant of `make install-reboot`, like Power off.
 
-    def on_ts_rgb_reboot(password):
-        """Reboot so the firmware looks for the RGB camera again. Through the
-        angle sensors' fix route: the same sudo rule (make install-i2c-fix)
-        and the same password prompt when there is none.
-
-        Outputs: message, Reboot button, password field."""
-        res = client.angle_fix(i2c_diag.FIX_REBOOT, password)
-        if res.get("needs_password"):
-            return (f"🔒 {res['error']}",
-                    gr.update(value="Reboot with this password",
-                              interactive=True),
-                    _ts_pw(True, value=""))
+        Outputs: message, Reboot button."""
+        res = client.reboot()
         if "error" in res:
             return (f"⛔ {res['error']}",
-                    gr.update(value="Reboot the grabette", interactive=True),
-                    gr.update())
-        return (f"🔄 {res['done']}",
-                gr.update(value="Rebooting…", interactive=False),
-                _ts_pw(False, value=""))
+                    gr.update(value="Reboot the grabette", interactive=True))
+        return ("🔄 The grabette is rebooting — reload this page in a minute.",
+                gr.update(value="Rebooting…", interactive=False))
 
     def _troubleshooting():
         """The Troubleshooting popup: one section per part of the grabette,
@@ -2931,11 +3092,6 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
                                            buttons=[], elem_classes=[
                                                "gb-ts-img", "gb-diag-gone"])
                         rgb_msg = gr.Markdown("")
-                        # Shown when sudo asks for it (see on_ts_rgb_reboot).
-                        rgb_pw = gr.Textbox(
-                            type="password", label="Grabette password",
-                            info=_DIAG_PW_HINT,
-                            elem_classes=["gb-ts-pw", "gb-diag-gone"])
                         with gr.Row(elem_classes="gb-diag-actions"):
                             rgb_reboot = gr.Button(
                                 "Reboot the grabette", variant="primary",
@@ -2989,12 +3145,10 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
                                              interactive=False),
                         outputs=depth_btn, queue=False
         ).then(fn=on_ts_depth_start, outputs=[depth_msg, *outputs])
-        # Enter in the password field reboots, like the button.
-        for trigger in (rgb_reboot.click, rgb_pw.submit):
-            trigger(fn=lambda: gr.update(value="Working…", interactive=False),
-                    outputs=rgb_reboot, queue=False
-            ).then(fn=on_ts_rgb_reboot, inputs=rgb_pw,
-                   outputs=[rgb_msg, rgb_reboot, rgb_pw])
+        rgb_reboot.click(fn=lambda: gr.update(value="Working…",
+                                              interactive=False),
+                         outputs=rgb_reboot, queue=False
+        ).then(fn=on_ts_rgb_reboot, outputs=[rgb_msg, rgb_reboot])
         # Closing stops both refreshes and forgets the password.
         for _btn in (close_btn, foot_close, angle.done):
             # The live view goes too: a closed popup polls nothing.
@@ -3002,9 +3156,9 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
                                    gr.Timer(active=False),
                                    gr.Timer(active=False),
                                    _diag_pw(False, value=""),
-                                   _ts_pw(False, value=""), "", ""),
+                                   "", ""),
                        outputs=[modal, timer, angle.timer, angle.password,
-                                rgb_pw, rgb_msg, angle.live],
+                                rgb_msg, angle.live],
                        queue=False)
         return bind_open
 
@@ -3458,6 +3612,10 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         """(popup_update, beep_signal) — bound to the battery timers/loads."""
         return _battery_popup_html(client.get_system_info())
 
+    def check_last_recording():
+        """Popup update — bound to the last-recording timers/loads."""
+        return _last_recording_popup(client.get_last_episode())
+
     # ── System bar ────────────────────────────────────────────────────
 
     def _battery_popup_html(info: dict | None):
@@ -3468,6 +3626,7 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         The warning is suppressed while charging, so plugging Grabette back in
         clears the popup + chime even below the threshold.
         """
+        cards, beep = [], ""
         if (
             info
             and "battery_pct" in info
@@ -3476,18 +3635,19 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         ):
             pct = info["battery_pct"]
             _batt_beep["n"] += 1
-            html = (
-                "<div style='position:fixed;bottom:24px;right:24px;z-index:9999;"
-                "background:#fef2f2;border:1px solid #fca5a5;border-radius:12px;"
-                "padding:16px 20px;max-width:260px;"
-                "box-shadow:0 4px 20px rgba(0,0,0,0.15);'>"
-                "<div style='font-weight:700;color:#dc2626;font-size:1rem;"
-                "margin-bottom:4px;'>Battery low</div>"
-                f"<div style='font-size:0.88rem;color:#7f1d1d;'>{pct} % — please charge soon.</div>"
-                "</div>"
-            )
-            return gr.update(visible=True, value=html), f"{pct}|{_batt_beep['n']}"
-        return gr.update(visible=False), ""
+            cards.append(_popup_card("Battery low", f"{pct} % — please charge soon."))
+            beep = f"{pct}|{_batt_beep['n']}"
+        storage = _storage_popup_card(info)
+        if storage:
+            cards.append(storage)
+        if not cards:
+            return gr.update(visible=False), ""
+        html = (
+            "<div class='gb-batt' style='position:fixed;bottom:24px;right:24px;"
+            "z-index:9999;display:flex;flex-direction:column;gap:12px;'>"
+            + "".join(cards) + "</div>"
+        )
+        return gr.update(visible=True, value=html), beep
 
     def get_system_bar():
         """Returns (system_bar_html, battery_popup_update, beep_signal)."""
@@ -3903,7 +4063,7 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
 
         ov_checks_timer = gr.Timer(3.0)
         ov_checks_outputs = [ov_checks_html, ov_problems_html, ov_ts_box,
-                             ov_calib_box]
+                             ov_calib_box, ov_ts_btn]
         ov_checks_timer.tick(fn=poll_ov_checks, outputs=ov_checks_outputs)
         demo.load(fn=poll_ov_checks, outputs=ov_checks_outputs)
 
@@ -3919,6 +4079,12 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         batt_beep_cn.change(fn=None, inputs=batt_beep_cn, outputs=None, js=_BATTERY_BEEP_JS)
         demo.load(fn=check_battery_warning, outputs=[batt_popup_cn, batt_beep_cn])
         demo.load(fn=None, js=_BATTERY_INIT_JS)
+
+        last_rec_popup_cn = gr.HTML(visible=False)
+        last_rec_timer_cn = gr.Timer(3.0)
+        last_rec_timer_cn.tick(fn=check_last_recording, outputs=last_rec_popup_cn)
+        demo.load(fn=check_last_recording, outputs=last_rec_popup_cn)
+        demo.load(fn=None, js=_LAST_REC_INIT_JS)
 
     # ══════════════════════════════════════════════════════════════════
     # Page 2 — Test Recording
@@ -4071,6 +4237,12 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         batt_beep_tr.change(fn=None, inputs=batt_beep_tr, outputs=None, js=_BATTERY_BEEP_JS)
         test_demo.load(fn=check_battery_warning, outputs=[batt_popup_tr, batt_beep_tr])
         test_demo.load(fn=None, js=_BATTERY_INIT_JS)
+
+        last_rec_popup_tr = gr.HTML(visible=False)
+        last_rec_timer_tr = gr.Timer(3.0)
+        last_rec_timer_tr.tick(fn=check_last_recording, outputs=last_rec_popup_tr)
+        test_demo.load(fn=check_last_recording, outputs=last_rec_popup_tr)
+        test_demo.load(fn=None, js=_LAST_REC_INIT_JS)
         test_demo.load(fn=None, js=_GIF_CYCLE_JS)
         test_demo.load(fn=None, js=_DIAG_POPUP_JS)
 
@@ -4218,6 +4390,12 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         batt_beep_ep.change(fn=None, inputs=batt_beep_ep, outputs=None, js=_BATTERY_BEEP_JS)
         episodes_demo.load(fn=check_battery_warning, outputs=[batt_popup_ep, batt_beep_ep])
         episodes_demo.load(fn=None, js=_BATTERY_INIT_JS)
+
+        last_rec_popup_ep = gr.HTML(visible=False)
+        last_rec_timer_ep = gr.Timer(3.0)
+        last_rec_timer_ep.tick(fn=check_last_recording, outputs=last_rec_popup_ep)
+        episodes_demo.load(fn=check_last_recording, outputs=last_rec_popup_ep)
+        episodes_demo.load(fn=None, js=_LAST_REC_INIT_JS)
         episodes_demo.load(fn=None, js=_EP_DRAG_SELECT_JS)
 
         episodes_demo.load(
@@ -4342,5 +4520,11 @@ def create_ui(api_url: str | None = None) -> gr.Blocks:
         batt_beep_st.change(fn=None, inputs=batt_beep_st, outputs=None, js=_BATTERY_BEEP_JS)
         settings_demo.load(fn=check_battery_warning, outputs=[batt_popup_st, batt_beep_st])
         settings_demo.load(fn=None, js=_BATTERY_INIT_JS)
+
+        last_rec_popup_st = gr.HTML(visible=False)
+        last_rec_timer_st = gr.Timer(3.0)
+        last_rec_timer_st.tick(fn=check_last_recording, outputs=last_rec_popup_st)
+        settings_demo.load(fn=check_last_recording, outputs=last_rec_popup_st)
+        settings_demo.load(fn=None, js=_LAST_REC_INIT_JS)
 
     return demo

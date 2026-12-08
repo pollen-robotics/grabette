@@ -216,6 +216,15 @@ class GrabetteClient:
         except Exception:
             return None
 
+    def get_last_episode(self) -> dict | None:
+        """/api/episodes/last, or None if the API could not be asked."""
+        try:
+            r = self._http.get("/api/episodes/last")
+            r.raise_for_status()
+            return r.json()
+        except Exception:
+            return None
+
     def check_episode(self, episode_id: str) -> dict | None:
         """Which required artifacts an episode lacks, or None if it cannot be
         asked. The only thing that tells the dashboard whether the depth camera
@@ -276,6 +285,16 @@ class GrabetteClient:
     def shutdown(self) -> dict:
         try:
             r = self._http.post("/api/system/shutdown")
+            r.raise_for_status()
+            return r.json()
+        except httpx.HTTPStatusError as e:
+            return {"error": _error_detail(e)}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def reboot(self) -> dict:
+        try:
+            r = self._http.post("/api/system/reboot")
             r.raise_for_status()
             return r.json()
         except httpx.HTTPStatusError as e:

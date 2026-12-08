@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from grabette.app.dependencies import get_backend
 from grabette.backend.base import Backend
-from grabette.capture_scheduler import get_capture_scheduler
+from grabette.capture_scheduler import get_capture_scheduler, stop_capture_and_register
 from grabette.episode_check import missing_files
 from grabette.fleet_sync import notify_group_stop, request_group_start
 from grabette.hardware.episode_files import DCAM_LEFT, resolve
@@ -254,9 +254,7 @@ async def stop_capture(
     await notify_group_stop(
         should_abort=lambda: backend.is_capturing or scheduler.is_scheduled(),
     )
-    status = await backend.stop_capture()
-    # File the episode into its task only now that its data is written.
-    tm.register_episode(getattr(status, "episode_id", None))
+    status = await stop_capture_and_register(backend, tm)
     return status
 
 
@@ -287,6 +285,15 @@ def download_episodes(episode_ids: list[str] = Query(), tm: TaskManager = Depend
         raise HTTPException(status_code=404, detail="Episode not found")
     filename = f"episodes_{episode_ids[0]}.tar.gz" if len(episode_ids) == 1 else "episodes.tar.gz"
     return _archive_response(archive_path, filename)
+
+
+@router.get("/api/episodes/last")
+def get_last_episode(tm: TaskManager = Depends(get_task_manager),
+                     backend: Backend = Depends(get_backend)):
+    """Last recording, for the dashboard popup. Not `settled` while capturing or
+    finalizing: metadata.json may not be written yet."""
+    settled = not (backend.is_capturing or backend.is_finalizing)
+    return {"settled": settled, "episode": tm.last_episode() if settled else None}
 
 
 @router.get("/api/episodes/{episode_id}")
@@ -352,7 +359,8 @@ def delete_all_episodes(
     backend: Backend = Depends(get_backend),
     tm: TaskManager = Depends(get_task_manager),
 ):
-    if backend.is_capturing or get_capture_scheduler().is_scheduled():
+    if (backend.is_capturing or backend.is_finalizing
+            or get_capture_scheduler().is_scheduled()):
         raise HTTPException(status_code=409, detail="A recording is in progress")
     try:
         count = tm.delete_all_episodes()
@@ -362,7 +370,13 @@ def delete_all_episodes(
 
 
 @router.delete("/api/episodes/{episode_id}")
-def delete_episode(episode_id: str, tm: TaskManager = Depends(get_task_manager)):
+def delete_episode(
+    episode_id: str,
+    backend: Backend = Depends(get_backend),
+    tm: TaskManager = Depends(get_task_manager),
+):
+    if episode_id == backend.busy_episode_id:
+        raise HTTPException(status_code=409, detail="This episode is still being recorded or saved")
     try:
         tm.delete_episode(episode_id)
     except FileNotFoundError:
