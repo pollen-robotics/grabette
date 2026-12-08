@@ -33,6 +33,17 @@ def test_dashboard_page_is_served(client):
     assert "CASQUETTE" in r.text
 
 
+def test_dashboard_fonts_are_served_and_cached(client):
+    # The grabette typefaces are bundled (the casquette is often offline) and
+    # cached for good, so the Pi serves them once per browser.
+    r = client.get("/static/fonts/SourceSansPro-Regular.woff2")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "font/woff2"
+    assert "immutable" in r.headers["cache-control"]
+    assert client.get("/static/fonts/nope.woff2").status_code == 404
+    assert client.get("/static/fonts/..%2Fdashboard.html").status_code == 404
+
+
 def test_tasks_list_reports_what_each_episode_lacks(client, tm):
     tid = tm.get_or_create_task("pick cup")
     _episode(tm, tid, "20261120_100000")
