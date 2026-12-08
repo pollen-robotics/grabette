@@ -11,10 +11,12 @@ from casquette.hardware import pisugar
 
 
 @pytest.fixture(autouse=True)
-def _reset():
-    pisugar._ema = pisugar._last = None
+def _reset(monkeypatch):
+    # No throttle by default: each call is a fresh I2C read.
+    monkeypatch.setattr(pisugar, "_READ_INTERVAL_S", 0.0)
+    pisugar._ema = pisugar._last = pisugar._last_read = None
     yield
-    pisugar._ema = pisugar._last = None
+    pisugar._ema = pisugar._last = pisugar._last_read = None
 
 
 def _fake_smbus(monkeypatch, values):
@@ -81,3 +83,28 @@ def test_cut_power_without_pisugar_is_false(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "smbus2", types.SimpleNamespace(SMBus=Bus))
     assert pisugar.cut_power() is False
+
+
+def test_reads_are_throttled(monkeypatch):
+    monkeypatch.setattr(pisugar, "_READ_INTERVAL_S", 30.0)
+    _fake_smbus(monkeypatch, [70, 70, 70])  # a second I2C read would exhaust this
+    assert pisugar.read_battery_percent() == 70
+    assert pisugar.read_battery_percent() == 70
+
+
+@pytest.mark.parametrize("ctrl1,plugged", [(0b1010_0000, True), (0b0010_0000, False)])
+def test_power_plugged_bit(monkeypatch, ctrl1, plugged):
+    class Bus:
+        def __init__(self, n): pass
+        def read_byte_data(self, addr, reg):
+            assert (addr, reg) == (0x57, 0x02)
+            return ctrl1
+        def close(self): pass
+
+    monkeypatch.setitem(sys.modules, "smbus2", types.SimpleNamespace(SMBus=Bus))
+    assert pisugar.read_power_plugged() is plugged
+
+
+def test_power_plugged_without_pisugar_is_none(monkeypatch):
+    _fake_smbus(monkeypatch, [OSError("no device")])
+    assert pisugar.read_power_plugged() is None

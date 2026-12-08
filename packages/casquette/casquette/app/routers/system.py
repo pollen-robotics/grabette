@@ -89,6 +89,15 @@ def system_info():
     except Exception:
         pass
 
+    from casquette.hardware.pisugar import read_battery_percent, read_power_plugged
+
+    battery = read_battery_percent()
+    if battery is not None:
+        info["battery_pct"] = round(battery)
+        plugged = read_power_plugged()
+        if plugged is not None:
+            info["battery_charging"] = plugged
+
     info["device_id"] = settings.device_id
     info["device_name"] = settings.device_name
     info["relay_url"] = settings.relay_url

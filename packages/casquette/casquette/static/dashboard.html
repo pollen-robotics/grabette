@@ -128,12 +128,11 @@
         </div>
         <div>
           <div class="label">Health</div>
-          <div class="card">
+          <!-- Same rows and colours as grabette's Overview health card. -->
+          <div class="card" id="ov-health">
+            <div class="kv"><b>Battery</b><span id="ov-batt">—</span></div>
             <div class="kv"><b>Temperature</b><span id="ov-temp">—</span></div>
-            <div class="kv"><b>Power</b><span id="ov-power">—</span></div>
-            <div class="kv"><b>WiFi signal</b><span id="ov-wifi">—</span></div>
-            <div class="kv"><b>Storage</b><span id="ov-disk">—</span></div>
-            <div class="kv"><b>Memory</b><span id="ov-mem">—</span></div>
+            <div class="kv"><b id="ov-disk-label">Space left</b><span id="ov-disk">—</span></div>
           </div>
         </div>
       </div>
@@ -408,8 +407,8 @@ function showWifi(wifi) {
   for (const p of ["ov", "nw"]) {
     if (wifi.ip) setText(p + "-ip", wifi.ip);
     setText(p + "-net", wifi.ssid || "—");
-    setText(p + "-wifi", dash(sig, " dBm"), sigCls);
   }
+  setText("nw-wifi", dash(sig, " dBm"), sigCls);
 }
 
 function showSystemInfo(info) {
@@ -421,24 +420,29 @@ function showSystemInfo(info) {
   setText("ov-id", dash(info.device_id), "mono");
   $("nw-host").textContent = (info.hostname || "casquette") + ".local";
 
+  showHealth(info);
+  if (info.relay_url) $("fleet").href = info.relay_url;
+}
+
+// Health card — mirrors grabette's (_ov_health_card / _ov_battery): battery
+// green when charging or > 40 %, orange above BATT_WARN, red below; storage
+// orange when low, red with a red card border when nearly full.
+const BATT_WARN = 25;
+const DISK_MIN_GB = 2, DISK_LOW_GB = 4;  // grabette's min_free_disk_gb and its ×2 "low"
+function showHealth(info) {
+  const pct = info.battery_pct, charging = info.battery_charging;
+  if (pct == null) setText("ov-batt", "—");
+  else setText("ov-batt", charging ? `⚡ ${pct} %` : `${pct} %`,
+               charging || pct > 40 ? "good" : pct > BATT_WARN ? "warntxt" : "badtxt");
   const t = info.cpu_temp_c;
   setText("ov-temp", dash(t, " °C"), t == null ? "" : t >= 80 ? "badtxt" : t >= 70 ? "warntxt" : "");
-  // vcgencmd get_throttled: 0x0 healthy; low bits = now, bits 16+ = since boot.
-  const th = info.throttled == null ? NaN : parseInt(info.throttled, 16);
-  if (isNaN(th)) setText("ov-power", "—");
-  else if (th === 0) setText("ov-power", "OK", "good");
-  else if (th & 0xf) setText("ov-power", `Under-voltage / throttled now (${info.throttled})`, "badtxt");
-  else setText("ov-power", `Throttled since boot (${info.throttled})`, "warntxt");
-  if (info.disk_total_gb != null) {
-    const used = (info.disk_total_gb - info.disk_free_gb).toFixed(1);
-    setText("ov-disk", `${used} / ${info.disk_total_gb} GB used (${info.disk_free_gb} GB free)`,
-            info.disk_free_gb < 1 ? "badtxt" : info.disk_free_gb < 3 ? "warntxt" : "");
-  }
-  if (info.mem_total_mb) {
-    const avail = info.mem_available_mb;
-    setText("ov-mem", `${avail} MB free of ${info.mem_total_mb} MB`, avail < 60 ? "badtxt" : avail < 120 ? "warntxt" : "");
-  }
-  if (info.relay_url) $("fleet").href = info.relay_url;
+  const total = info.disk_total_gb, free = info.disk_free_gb;
+  $("ov-disk-label").textContent = total ? `Space left (card: ${total} GB)` : "Space left";
+  const full = free != null && free < DISK_MIN_GB;
+  if (free == null) setText("ov-disk", "—");
+  else setText("ov-disk", full ? `⚠ ${free.toFixed(1)} GB · almost full` : `${free.toFixed(1)} GB`,
+               full ? "badtxt" : free < DISK_LOW_GB ? "warntxt" : "");
+  $("ov-health").style.border = full ? "2px solid var(--bad)" : "";
 }
 
 // ── Overview: Hugging Face account ──────────────────────────────────────
