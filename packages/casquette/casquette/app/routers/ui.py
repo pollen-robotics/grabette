@@ -9,12 +9,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 router = APIRouter(tags=["ui"])
 
-_DASHBOARD = Path(__file__).resolve().parent.parent.parent / "static" / "dashboard.html"
+_STATIC = Path(__file__).resolve().parent.parent.parent / "static"
+_DASHBOARD = _STATIC / "dashboard.html"
+# The grabette dashboard's typefaces (Source Sans Pro, IBM Plex Mono — OFL, see
+# static/fonts/OFL.txt), bundled: the casquette is often on a network without
+# internet, and a webfont that fails to load falls back to another look.
+_FONTS = {p.name: p for p in (_STATIC / "fonts").glob("*.woff2")}
 
 
 @router.get("/", include_in_schema=False)
@@ -23,3 +28,14 @@ def dashboard():
     # to endpoints that changed under it.
     return FileResponse(_DASHBOARD, media_type="text/html",
                         headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/static/fonts/{name}", include_in_schema=False)
+def font(name: str):
+    path = _FONTS.get(name)  # whitelist: never a path built from the request
+    if path is None:
+        raise HTTPException(404)
+    # Never change under the same name: cached for good, so the Pi serves the
+    # ~280 KB once per browser rather than on every visit.
+    return FileResponse(path, media_type="font/woff2",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})

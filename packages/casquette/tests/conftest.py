@@ -24,6 +24,15 @@ def _fresh_scheduler(monkeypatch):
     monkeypatch.setattr(cs_mod, "_scheduler", cs_mod.CaptureScheduler())
 
 
+@pytest.fixture(autouse=True)
+def _no_disk_gate(monkeypatch):
+    """The free-space gate measures the real card holding data_dir: switch it
+    off so a nearly full dev disk doesn't fail unrelated tests. The gate's own
+    tests (test_disk_gate.py) turn it back on with a faked reading."""
+    from casquette.config import settings
+    monkeypatch.setattr(settings, "min_free_disk_gb", 0.0)
+
+
 @pytest.fixture
 def tm(tmp_path, monkeypatch):
     m = TaskManager(data_dir=tmp_path)

@@ -215,16 +215,26 @@ async def _handle_relay_command(cmd: dict) -> dict:
         return {"status": "ok"}
 
     if ctype == "delete_episode":
-        eid = (cmd.get("args") or {}).get("episode_id")
-        if not eid:
-            return {"status": "error", "message": "episode_id is required"}
-        try:
-            get_task_manager().delete_episode(eid)
-            return {"status": "ok", "deleted": eid}
-        except FileNotFoundError:
-            return {"status": "ok", "deleted": None, "note": "not present on this device"}
-        except Exception as e:  # noqa: BLE001
-            return {"status": "error", "message": str(e)}
+        args = cmd.get("args") or {}
+        eids = args.get("episode_ids")
+        if not isinstance(eids, list):
+            eids = [args.get("episode_id")] if args.get("episode_id") else []
+        if not eids:
+            return {"status": "error", "message": "episode_id or episode_ids is required"}
+        tm = get_task_manager()
+        deleted, absent, errors = [], [], []
+        for eid in eids:
+            try:
+                tm.delete_episode(eid)
+                deleted.append(eid)
+            except FileNotFoundError:
+                absent.append(eid)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{eid}: {e}")
+        if errors:
+            return {"status": "error", "message": "; ".join(errors),
+                    "deleted": deleted, "absent": absent}
+        return {"status": "ok", "deleted": deleted, "absent": absent}
 
     if ctype == "edit_task":
         args = cmd.get("args") or {}
@@ -489,11 +499,12 @@ async def lifespan(app: FastAPI):
                 "(sign in from the dashboard, or run `huggingface-cli login` on the device)"
             )
 
-    # Fleet relay loop. Casquette is a pure peer — NO button listener, and no
-    # PiSugar battery / hand providers (grabette-only hardware).
+    # Fleet relay loop. Casquette is a pure peer — NO button listener and no
+    # hand provider. Battery comes from its PiSugar 3, like grabette.
     relay_task = None
     if settings.relay_enabled:
         from casquette.fleet.relay_client import RelayClient
+        from casquette.hardware.pisugar import read_battery_percent
         from casquette.task import get_task_manager
 
         def _device_activity() -> str:
@@ -513,6 +524,23 @@ async def lifespan(app: FastAPI):
                 return None
             return tm.last_episode_issues()
 
+        def _fault_report() -> str:
+            """Why this casquette cannot record, for the heartbeat ("" = it can).
+            A daemon that is not running has no backend fault to report, but
+            cannot record either: say so, instead of passing for healthy."""
+            d = get_daemon_instance()
+            if d is None:
+                return "casquette service starting"
+            if d.state != DaemonState.RUNNING:
+                return f"casquette service {d.state.value}" + (f": {d._error}" if d._error else "")
+            return getattr(d.backend, "hardware_error", "") or ""
+
+        def _storage_report():
+            """(free GB, minimum GB to record) on the data card, or None."""
+            from casquette.disk import GB, free_bytes
+            free = free_bytes(settings.data_dir)
+            return None if free is None else (free / GB, settings.min_free_disk_gb)
+
         tm = get_task_manager()
         relay = RelayClient(
             base_url=settings.relay_url,
@@ -522,14 +550,16 @@ async def lifespan(app: FastAPI):
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",
                           "cancel_dataset", "delete_episode", "edit_task", "delete_task",
                           "upload_episodes", "logout", "aruco_check", "aruco_check_stop", "aruco_check_go"],
+            battery_provider=read_battery_percent,  # reported via heartbeat for the fleet UI
             tasks_provider=tm.report_tasks,
             tasks_rev_provider=tm.revision,
             activity_provider=_device_activity,
             # Hardware faults (no IMU): the device refuses to record, and the
             # fleet must know BEFORE a start, not discover it from missing data.
-            fault_provider=lambda: getattr(_daemon.backend, "hardware_error", "") if _daemon else "",
+            fault_provider=_fault_report,
             last_episode_provider=_last_episode_report,
             aruco_check_provider=aruco_check_progress,
+            storage_provider=_storage_report,
         )
         relay_task = asyncio.create_task(relay.run(_handle_relay_command))
         logger.info("Relay started → %s (device: %s)", settings.relay_url, settings.device_id)

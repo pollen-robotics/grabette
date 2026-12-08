@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import platform
 import re
 import socket
@@ -46,15 +45,16 @@ def system_info():
     except Exception:
         info["ip"] = "unknown"
 
-    # Disk usage
-    try:
-        stat = os.statvfs("/")
-        total = stat.f_frsize * stat.f_blocks
-        free = stat.f_frsize * stat.f_bavail
-        info["disk_total_gb"] = round(total / (1024**3), 1)
-        info["disk_free_gb"] = round(free / (1024**3), 1)
-    except Exception:
-        pass
+    # Disk usage — of the card recordings land on, measured the same way as the
+    # backend's free-space gate, with that gate's threshold, so the dashboard
+    # can show how close the device is to refusing a start.
+    from casquette.disk import GB, free_bytes, total_bytes
+
+    free, total = free_bytes(settings.data_dir), total_bytes(settings.data_dir)
+    if free is not None and total is not None:
+        info["disk_total_gb"] = round(total / GB, 1)
+        info["disk_free_gb"] = round(free / GB, 1)
+        info["disk_min_free_gb"] = settings.min_free_disk_gb
 
     # CPU temperature (RPi)
     try:
@@ -88,6 +88,15 @@ def system_info():
             info["uptime_s"] = int(float(f.read().split()[0]))
     except Exception:
         pass
+
+    from casquette.hardware.pisugar import read_battery_percent, read_power_plugged
+
+    battery = read_battery_percent()
+    if battery is not None:
+        info["battery_pct"] = round(battery)
+        plugged = read_power_plugged()
+        if plugged is not None:
+            info["battery_charging"] = plugged
 
     info["device_id"] = settings.device_id
     info["device_name"] = settings.device_name
@@ -161,6 +170,13 @@ async def system_shutdown():
             status_code=500,
             detail="Shutdown not permitted. Run 'make install-poweroff' on the device.",
         )
+    # poweroff only halts the OS — the PiSugar UPS would keep the board powered.
+    # Arm it to cut its 5V rail once the OS has had time to halt. No-op without
+    # a PiSugar.
+    from casquette.hardware.pisugar import cut_power
+
+    if not cut_power(30):
+        logger.warning("PiSugar power cut not armed (no PiSugar / I2C?); OS halt only")
     task = asyncio.create_task(_sudo_after(_POWEROFF_CMD, 1.0))
     _pending_sudo.add(task)
     task.add_done_callback(_pending_sudo.discard)
