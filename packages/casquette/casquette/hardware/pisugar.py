@@ -1,6 +1,6 @@
 """PiSugar 3 UPS over I2C (addr 0x57): battery gauge and power cut.
 
-Same reading as grabette's ``_pisugar_battery``. Called by the fleet relay's
+Battery: same reading as grabette's ``_pisugar_battery``, called by the fleet relay's
 battery loop (every 30 s, off the event loop) so the fleet can show the
 casquette's charge. Best-effort: with no PiSugar / no I2C (or smbus2 missing,
 e.g. on a dev machine) it returns None and the fleet simply shows no gauge.

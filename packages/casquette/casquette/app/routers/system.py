@@ -161,6 +161,13 @@ async def system_shutdown():
             status_code=500,
             detail="Shutdown not permitted. Run 'make install-poweroff' on the device.",
         )
+    # poweroff only halts the OS — the PiSugar UPS would keep the board powered.
+    # Arm it to cut its 5V rail once the OS has had time to halt. No-op without
+    # a PiSugar.
+    from casquette.hardware.pisugar import cut_power
+
+    if not cut_power(30):
+        logger.warning("PiSugar power cut not armed (no PiSugar / I2C?); OS halt only")
     task = asyncio.create_task(_sudo_after(_POWEROFF_CMD, 1.0))
     _pending_sudo.add(task)
     task.add_done_callback(_pending_sudo.discard)

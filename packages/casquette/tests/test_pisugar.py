@@ -54,3 +54,30 @@ def test_out_of_range_is_ignored(monkeypatch):
     _fake_smbus(monkeypatch, [40, 40, 40, 255, 255, 255])
     assert pisugar.read_battery_percent() == 40
     assert pisugar.read_battery_percent() == 40
+
+
+def test_cut_power_arms_countdown_then_clears_output(monkeypatch):
+    writes = []
+
+    class Bus:
+        def __init__(self, n): pass
+        def write_byte_data(self, addr, reg, val): writes.append((addr, reg, val))
+        def read_byte_data(self, addr, reg):
+            assert (addr, reg) == (0x57, 0x02)
+            return 0b1010_0000  # output enabled + power plugged
+        def close(self): pass
+
+    monkeypatch.setitem(sys.modules, "smbus2", types.SimpleNamespace(SMBus=Bus))
+    assert pisugar.cut_power(30) is True
+    assert writes == [
+        (0x57, 0x0B, 0x29), (0x57, 0x09, 30),          # unlock, countdown
+        (0x57, 0x0B, 0x29), (0x57, 0x02, 0b1000_0000),  # unlock, output bit cleared
+    ]
+
+
+def test_cut_power_without_pisugar_is_false(monkeypatch):
+    class Bus:
+        def __init__(self, n): raise OSError("no i2c")
+
+    monkeypatch.setitem(sys.modules, "smbus2", types.SimpleNamespace(SMBus=Bus))
+    assert pisugar.cut_power() is False
