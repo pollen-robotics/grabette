@@ -18,7 +18,7 @@ Two-level hierarchy: **sessions** (named groups) containing **episodes** (indivi
         ├── dcam_imu.json               # depth-cam IMU: accel + gyro + rotation (200Hz, OAK-D only)
         ├── angle_data.json             # AS5600L joint angles (~85–100Hz)
         ├── rpi_camera_intrinsics.json  # Fisheye KB8 calibration for the primary cam
-        ├── frames.json                 # URDF-derived frame transforms, incl. T_camera_in_oak_l
+        ├── frames.json                 # URDF-derived frame transforms, incl. T_camera_in_dcam_left
         ├── dcam_left.mp4               # depth-cam left, rectified mono H.264 (default 640×400)
         ├── dcam_right.mp4              # depth-cam right, rectified (OAK-D only; never consumed)
         ├── dcam_depth.mkv              # depth, lossless FFV1 16-bit uint16 mm (PNG dir dcam_depth/ kept only if packing fails)
@@ -52,7 +52,7 @@ downstream consumes it).
 Added by the rpi backend at capture stop:
 
 - **Camera intrinsics** — `rpi_camera_intrinsics.json`, copied from `config/rpi_camera_intrinsics.json` (KannalaBrandt8 fisheye model, ~0.32px reproj). Ships as a single canonical file for all devices; per-device calibration is a separate open task.
-- **Camera ↔ depth-camera geometry** — `frames.json`, computed from `urdf/grabette_{hand}/robot.urdf` at capture stop. Contains each frame's 4×4 transform in the `grip_r` link frame (`camera`, `oak_l`, `oak_r`, `gripper_center`, `thumb_tip`) plus the pre-composed `T_camera_in_oak_l` (so SLAM poses produced in the `oak_l` frame can be re-expressed in the primary camera frame without URDF parsing on the consumer side).
+- **Camera ↔ depth-camera geometry** — `frames.json`, computed from `urdf/grabette_{hand}/robot.urdf` at capture stop. Contains (`"format": 2`) each frame's 4×4 transform in the root link `parent_link` (`r_grip` / `l_grip`), keyed by the side-prefixed model name (`r_camera`, `r_dcam_left`, `r_dcam_right`, `r_gripper_center`, `r_thumb_tip` on a right hand, `l_` on a left one), plus the pre-composed `T_camera_in_dcam_left` (so SLAM poses produced in the depth camera's left-eye frame, the eye recording `dcam_left.mp4`, can be re-expressed in the primary camera frame without URDF parsing on the consumer side). Names come from `grabette/names.py`. The dcam frames sit at the measured optical depth (moved 13.240 mm back along the optical axis by hand on 2026-12-07, hand-eye; see the README Orbbec section). Format 2 was never written by a model without that move, so a format-2 `<s>_dcam_*` / `T_camera_in_dcam_left` always means the depth-corrected eye. Episodes recorded before the side prefixes have format 1 (no `format` key; `frames_in_grip_r` with unprefixed `camera`, `oak_l`, `oak_r`, ... and `T_camera_in_oak_l`, `parent_link` `grip_r` even on a left hand); `grabette.hardware.frames.read_frames_payload(payload, hand=None)` reads both formats into format 2: camera / gripper_center / thumb_tip keep their values under the new names; the OAK-era `oak_l` / `oak_r` / `T_camera_in_oak_l` are the OAK-D CAD eyes even in Orbbec episodes, so they are kept verbatim under `legacy_oak` and the dcam keys are `null`. The side comes from `urdf_source`, else from `hand` (metadata.json), else it raises; an unknown `format` raises.
 - **URDF traceability** — `metadata.json.urdf` records which URDF was used (`grabette_left` / `grabette_right`).
 - **Which camera recorded it** — `metadata.json.depth_camera`, e.g.
   `{"model": "gemini305", "name": "Orbbec Gemini 305", "serial": "CV275610003C",

@@ -157,7 +157,15 @@ Three behavioural differences worth knowing before recording:
   episode is therefore indistinguishable from an upright one, and
   `metadata.json` records `"image_orientation": "rotate_180_in_capture"`. Set
   `GRABETTE_ORBBEC_ROTATE_180=false` for a rig that carries it upright. The
-  URDF describes the corrected frame, so it must NOT also gain a 180 deg roll.
+  URDF frames `<side>_dcam_left` / `<side>_dcam_right` are the camera's own
+  eyes with the axes of the saved (rotated) image: their positions follow the
+  eyes (upside down, the left eye `r_dcam_left` is the inner one, the one that
+  records `dcam_left.mp4`), and their orientation must NOT also gain a 180 deg
+  roll. Their depth along the optical axis is measured, not CAD: dcam frames
+  moved 13.240 mm back along the optical axis by hand (2026-12-07, hand-eye of
+  a right Grabette; the left uses the same value, uncalibrated); re-apply with
+  grabette-policy `robots/openarm/openarm_gripette_model/dcam_depth.py` after an
+  Onshape re-export, or move into Onshape.
 - **Passive stereo, IR-cut, no projector.** It needs a lit, textured workspace
   and degrades first when either runs short. `GRABETTE_ORBBEC_IR_EXPOSURE_US`
   (with `GRABETTE_ORBBEC_IR_GAIN`) pins a shorter IR exposure to reduce motion
