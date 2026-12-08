@@ -229,3 +229,22 @@ def test_the_client_puts_a_whole_batch_in_one_commit(tmp_path, monkeypatch):
     assert sorted(op.path_in_repo for op in api.commits[0]["operations"]) == [
         f"{eid}/casquette/{name}" for eid in ("ep1", "ep2")
         for name in ("imu_data.json", "raw_video.mp4")]
+
+
+async def test_delete_episode_accepts_a_batch(daemon, tm):
+    # The fleet's "Manage episodes" / triage delete sends episode_ids (a list).
+    ids = []
+    for i in range(2):
+        r = await _handle_relay_command(
+            {"type": "start_capture", "id": f"d{i}", "args": {"task_name": "pick"}})
+        ids.append(r["episode_id"])
+        await asyncio.sleep(0.05)
+        await _handle_relay_command({"type": "stop_capture", "id": f"s{i}"})
+        await asyncio.sleep(1.1)  # episode ids are second-resolution
+    r = await _handle_relay_command(
+        {"type": "delete_episode", "id": "del", "args": {"episode_ids": ids + ["nope"]}})
+    assert r["status"] == "ok"
+    assert r["deleted"] == ids
+    assert r["absent"] == ["nope"]
+    for eid in ids:
+        assert not tm.episode_dir(eid).exists()

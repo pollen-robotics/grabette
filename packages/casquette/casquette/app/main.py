@@ -153,16 +153,26 @@ async def _handle_relay_command(cmd: dict) -> dict:
         return {"status": "ok"}
 
     if ctype == "delete_episode":
-        eid = (cmd.get("args") or {}).get("episode_id")
-        if not eid:
-            return {"status": "error", "message": "episode_id is required"}
-        try:
-            get_task_manager().delete_episode(eid)
-            return {"status": "ok", "deleted": eid}
-        except FileNotFoundError:
-            return {"status": "ok", "deleted": None, "note": "not present on this device"}
-        except Exception as e:  # noqa: BLE001
-            return {"status": "error", "message": str(e)}
+        args = cmd.get("args") or {}
+        eids = args.get("episode_ids")
+        if not isinstance(eids, list):
+            eids = [args.get("episode_id")] if args.get("episode_id") else []
+        if not eids:
+            return {"status": "error", "message": "episode_id or episode_ids is required"}
+        tm = get_task_manager()
+        deleted, absent, errors = [], [], []
+        for eid in eids:
+            try:
+                tm.delete_episode(eid)
+                deleted.append(eid)
+            except FileNotFoundError:
+                absent.append(eid)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{eid}: {e}")
+        if errors:
+            return {"status": "error", "message": "; ".join(errors),
+                    "deleted": deleted, "absent": absent}
+        return {"status": "ok", "deleted": deleted, "absent": absent}
 
     if ctype == "edit_task":
         args = cmd.get("args") or {}
