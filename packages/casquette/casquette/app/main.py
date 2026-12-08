@@ -434,11 +434,12 @@ async def lifespan(app: FastAPI):
                 "(sign in from the dashboard, or run `huggingface-cli login` on the device)"
             )
 
-    # Fleet relay loop. Casquette is a pure peer — NO button listener, and no
-    # PiSugar battery / hand providers (grabette-only hardware).
+    # Fleet relay loop. Casquette is a pure peer — NO button listener and no
+    # hand provider. Battery comes from its PiSugar 3, like grabette.
     relay_task = None
     if settings.relay_enabled:
         from casquette.fleet.relay_client import RelayClient
+        from casquette.hardware.pisugar import read_battery_percent
         from casquette.task import get_task_manager
 
         def _device_activity() -> str:
@@ -467,6 +468,7 @@ async def lifespan(app: FastAPI):
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",
                           "cancel_dataset", "delete_episode", "edit_task", "delete_task",
                           "upload_episodes", "logout"],
+            battery_provider=read_battery_percent,  # reported via heartbeat for the fleet UI
             tasks_provider=tm.report_tasks,
             tasks_rev_provider=tm.revision,
             activity_provider=_device_activity,

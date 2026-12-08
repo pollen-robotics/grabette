@@ -25,6 +25,8 @@ dependencies = [
 rpi = [
     "picamera2",
     "adafruit-extended-bus",
+    # PiSugar 3 battery gauge (I2C), reported to the fleet.
+    "smbus2",
     # numpy intentionally not pinned — comes from system via
     # --system-site-packages (set by `make install-rpi`). On current Pi OS
     # Bookworm and Trixie aarch64 both ship numpy 2.x, and the apt-installed
