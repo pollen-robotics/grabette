@@ -1,0 +1,13 @@
+{
+    "configuration": "default",
+    "documentId": "0c6175c392788391992ff2ec",
+    "documentMicroversion": "864f3206c5f3116efb4125cd",
+    "elementId": "39f7c34630a2d229eb581a87",
+    "fullConfiguration": "default",
+    "id": "M1QfAPivRGqL+uDBz",
+    "isStandardContent": false,
+    "name": "Raspi_Box_R <1>",
+    "partId": "RUCH",
+    "suppressed": false,
+    "type": "Part"
+}

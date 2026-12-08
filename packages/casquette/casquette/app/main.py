@@ -28,6 +28,8 @@ _daemon: Daemon | None = None
 # is too late to be usable as multi-device data — refuse rather than keep a
 # desynced episode. (Mirrors grabette's MAX_START_LATENESS_S.)
 MAX_START_LATENESS_S = 1.0
+# Under the fleet's RAW_DELETE_WAIT_S (300 s).
+_DELETE_RAW_TIMEOUT_S = 120.0
 
 
 def _exc_text(e: BaseException) -> str:
@@ -133,6 +135,26 @@ async def _handle_relay_command(cmd: dict) -> dict:
         args = cmd.get("args", {})
         marked = cancels.cancel(args.get("command_ids") or [])
         return {"status": "ok", "cancelled": marked, "job_id": args.get("job_id", "")}
+
+    if ctype == "delete_raw_repos":
+        # Raw-download cleanup (the fleet can't delete). Needs no daemon.
+        from casquette.fleet.hf import get_hf_client
+
+        repos = (cmd.get("args") or {}).get("repos") or []
+        try:
+            res = await asyncio.wait_for(
+                asyncio.to_thread(get_hf_client().delete_raw_download_repos, repos),
+                timeout=_DELETE_RAW_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            return {"status": "error",
+                    "message": f"deleting {len(repos)} repo(s) timed out after "
+                               f"{_DELETE_RAW_TIMEOUT_S:.0f}s"}
+        except Exception as e:  # noqa: BLE001
+            return {"status": "error", "message": _exc_text(e)}
+        if res["refused"] or res["failed"]:
+            return {"status": "error", **res,
+                    "message": f"{len(res['refused'])} refused, {len(res['failed'])} failed"}
+        return {"status": "ok", **res}
 
     daemon = get_daemon_instance()
     if daemon is None:
@@ -484,7 +506,7 @@ async def lifespan(app: FastAPI):
             name=settings.device_name,
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",
                           "cancel_dataset", "delete_episode", "edit_task", "delete_task",
-                          "upload_episodes", "logout"],
+                          "upload_episodes", "delete_raw_repos", "logout"],
             battery_provider=read_battery_percent,  # reported via heartbeat for the fleet UI
             tasks_provider=tm.report_tasks,
             tasks_rev_provider=tm.revision,
