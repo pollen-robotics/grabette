@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import time as _time
 from contextlib import asynccontextmanager
@@ -125,6 +126,8 @@ async def _run_aruco_check(backend, scheduler, args: dict) -> dict:
         duration_s = float(args.get("duration_s", DEFAULT_DURATION_S))
         warmup_s = float(args.get("warmup_s", 0.0))
     except (TypeError, ValueError):
+        return {"status": "error", "message": f"invalid arguments: {args!r}"}
+    if math.isnan(duration_s) or math.isnan(warmup_s):  # would never end (see ArucoCheck.run)
         return {"status": "error", "message": f"invalid arguments: {args!r}"}
     check = ArucoCheck()
     _aruco_check = check

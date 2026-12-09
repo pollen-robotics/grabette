@@ -176,6 +176,39 @@ async def test_progress_says_loading_until_the_detector_answers(monkeypatch):
     assert "loading" not in check.progress()
 
 
+async def test_stop_works_while_the_detector_is_still_loading(monkeypatch):
+    """The child can take FIRST_ANSWER_TIMEOUT_S to import OpenCV: a stop then
+    must not wait for its first answer."""
+    dets = []
+
+    class Never(_FakeDetector):
+        async def detect(self, gray):
+            await asyncio.Event().wait()   # never answers
+
+    async def start():
+        dets.append(Never())
+        return dets[-1]
+
+    monkeypatch.setattr(ac.ChildDetector, "start", staticmethod(start))
+    check = ac.ArucoCheck()
+    run = asyncio.create_task(check.run(lambda: _frame(1), duration_s=30))
+    await asyncio.sleep(0.05)
+    assert check.progress() == {"running": True, "loading": True}
+    check.stop()
+    res = await asyncio.wait_for(run, 1)
+    assert res["stopped_by"] == "stopped" and res["frames"] == 0
+    assert dets[0].closed
+
+
+@pytest.mark.parametrize("args", [{"duration_s": "nan"}, {"warmup_s": float("nan")}])
+async def test_a_nan_duration_is_refused(daemon, fast_check, args):
+    """NaN slips through the min/max clamp and would make a check that never ends."""
+    res = await _handle_relay_command({"id": "c", "type": "aruco_check", "args": args})
+    assert res["status"] == "error" and "invalid arguments" in res["message"]
+    with pytest.raises(ValueError):
+        await ac.ArucoCheck().run(lambda: _frame(1), **{k: float(v) for k, v in args.items()})
+
+
 async def test_the_warmup_shows_what_is_seen_but_is_not_counted(fast_check):
     frames = iter([_frame(1)] * 1000)   # L only, always
     check = ac.ArucoCheck()

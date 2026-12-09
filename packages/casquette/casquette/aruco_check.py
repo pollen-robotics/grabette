@@ -13,7 +13,7 @@ runs in a child process (`python -m casquette.aruco_check`) for two reasons:
 
   * memory — the daemon does not import OpenCV otherwise, and on the 512 MB Pi
     Zero 2W a few tens of MB more resident memory is what tipped the device into
-    swap and wedged the CSI camera (see main._read_hf_token). The child exits at
+    swap and wedged the CSI camera (see casquette.fleet.auth). The child exits at
     the end of the check and gives its memory back;
   * the GIL — a long detection in the daemon would hold the GIL against
     picamera2's buffer-recycling thread (the same camera wedge).
@@ -29,8 +29,10 @@ there.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
+import math
 import struct
 import sys
 import time
@@ -244,7 +246,9 @@ class ChildDetector:
     @classmethod
     async def start(cls) -> "ChildDetector":
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "casquette.aruco_check",
+            # -P: don't put the service's working directory first on sys.path,
+            # so a stray cv2.py / numpy.py there can never shadow the real one.
+            sys.executable, "-P", "-m", "casquette.aruco_check",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         )
         return cls(proc)
@@ -284,7 +288,6 @@ class ArucoCheck:
         self.stats = CheckStats()
         self._stop = asyncio.Event()
         self._go = asyncio.Event()
-        self.started = False   # True once the first frame has been analysed
         self._loading = False   # until the detector's first answer
         self._warmup_left: Optional[float] = None
         self._warm_seen: dict[str, float] = {}
@@ -319,8 +322,13 @@ class ArucoCheck:
         stop(). `grab_frame` returns a 2-D uint8 array, or None when the camera is
         unavailable (e.g. a capture started) — that ends the check early.
         The first `warmup_s` (from the first analysed frame) are not counted."""
-        duration_s = min(max(float(duration_s), MIN_DURATION_S), MAX_DURATION_S)
-        warmup_s = min(max(float(warmup_s), 0.0), MAX_WARMUP_S)
+        duration_s, warmup_s = float(duration_s), float(warmup_s)
+        # NaN slips through min/max (max(nan, 5) is nan) and `t >= nan` is never
+        # true: the check would never end. inf is clamped like any large value.
+        if math.isnan(duration_s) or math.isnan(warmup_s):
+            raise ValueError("duration_s and warmup_s must be numbers")
+        duration_s = min(max(duration_s, MIN_DURATION_S), MAX_DURATION_S)
+        warmup_s = min(max(warmup_s, 0.0), MAX_WARMUP_S)
         warm_t0: Optional[float] = None
         self._loading = True
         period = 1.0 / max_rate_hz
@@ -335,7 +343,10 @@ class ArucoCheck:
                     stopped_by = "camera_unavailable"
                     break
                 t_frame = time.monotonic()
-                seen = await detector.detect(gray)
+                seen = await self._detect_or_stop(detector, gray)
+                if seen is None:
+                    stopped_by = "stopped"
+                    break
                 self._loading = False
                 if warmup_s > 0 and t0 is None:
                     warm_t0 = warm_t0 if warm_t0 is not None else t_frame
@@ -349,7 +360,6 @@ class ArucoCheck:
                     self._warmup_left = None
                 if t0 is None:
                     t0 = t_frame
-                    self.started = True
                 self.stats.add(t_frame - t0, seen)
                 if t_frame - t0 >= duration_s:
                     break
@@ -364,6 +374,25 @@ class ArucoCheck:
         result["stopped_by"] = stopped_by
         logger.info("ArUco check: %s", json.dumps(result))
         return result
+
+    async def _detect_or_stop(self, detector: Detector, gray) -> Optional[set[str]]:
+        """detector.detect(gray), or None as soon as stop() is called — notably
+        while the child is still importing OpenCV (up to FIRST_ANSWER_TIMEOUT_S),
+        where waiting for its answer would ignore the stop for that long. The
+        detector is closed right after a stop, so an abandoned exchange is never
+        resumed."""
+        detect = asyncio.ensure_future(detector.detect(gray))
+        stop = asyncio.ensure_future(self._stop.wait())
+        try:
+            await asyncio.wait({detect, stop}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            stop.cancel()
+        if detect.done():
+            return detect.result()
+        detect.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await detect
+        return None
 
     async def _pace(self, tick: float, period: float) -> None:
         wait = period - (time.monotonic() - tick)
