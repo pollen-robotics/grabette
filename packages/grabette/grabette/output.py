@@ -82,5 +82,4 @@ def write_imu_json(
         },
     }
 
-    with open(output_path, "w") as f:
-        json.dump(imu_json, f, indent=2)
+    output_path.write_text(json.dumps(imu_json))
