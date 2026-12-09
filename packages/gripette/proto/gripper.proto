@@ -2,8 +2,13 @@ syntax = "proto3";
 package gripette;
 
 service GripperService {
-  // Server-streaming: 10Hz camera frames + motor positions
+  // Server-streaming: every captured frame (GRIPPER_STREAM_HZ) + motor state.
+  // A reader slower than that rate falls behind: unread frames queue in
+  // gRPC's buffers (seconds of lag). For inference, poll GetLatestFrame.
   rpc StreamState (StreamRequest) returns (stream GripperFrame);
+  // Unary: the newest captured frame, returned at once. Polling it at your
+  // own pace never lags; compare `sequence` to skip a frame already seen.
+  rpc GetLatestFrame (LatestFrameRequest) returns (GripperFrame);
   // Unary: send goal positions to motors
   rpc SendMotorCommand (MotorCommand) returns (MotorCommandResponse);
   // Unary: read motor positions (lightweight, no camera)
@@ -32,11 +37,17 @@ message CenterServosResponse {
 
 message StreamRequest {}
 
+message LatestFrameRequest {}
+
 message GripperFrame {
   bytes jpeg_data = 1;
   MotorState motor_state = 2;
-  double timestamp_ms = 3;       // monotonic, ms since server start
-  uint64 sequence = 4;
+  // When the frame was exposed (libcamera SensorTimestamp), in ms on the
+  // service clock (monotonic, since server start; same clock as Ping's
+  // uptime). motor_state is read just after the frame arrives, i.e. a few
+  // tens of ms later.
+  double timestamp_ms = 3;
+  uint64 sequence = 4;           // per captured frame, shared by all clients
 }
 
 message MotorState {

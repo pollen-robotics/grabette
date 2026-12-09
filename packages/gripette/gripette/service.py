@@ -1,40 +1,31 @@
 """GripperServicer — implements the gRPC RPCs defined in gripper.proto."""
 
 import logging
-import os
-import time
 
 import grpc
 
 from .config import settings
-from .hardware.camera import CameraCapture
+from .grabber import MAX_FRAME_AGE_S, FrameGrabber
 from .hardware.motors import MotorController
 from .hardware.sync import SyncManager
 from .proto import gripper_pb2, gripper_pb2_grpc
 
 logger = logging.getLogger(__name__)
 
-# A wedged camera stack does not recover in-process; a service restart does
-# (field-validated). After this many consecutive capture failures, exit so
-# systemd (Restart=on-failure) brings the service back on its own.
-MAX_CONSECUTIVE_CAMERA_FAILURES = 3
-
 
 class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
-    """Implements StreamState, SendMotorCommand, and Ping RPCs."""
+    """Implements the GripperService RPCs. Camera frames come from the
+    FrameGrabber's capture thread; no RPC captures for itself."""
 
     def __init__(
         self,
-        camera: CameraCapture,
+        grabber: FrameGrabber,
         motors: MotorController,
         sync: SyncManager,
-        stream_hz: float = 10.0,
     ):
-        self._camera = camera
+        self._grabber = grabber
         self._motors = motors
         self._sync = sync
-        self._stream_interval = 1.0 / stream_hz
-        self._camera_failures = 0
         # Last torque-limit fractions applied, to dedup the per-command write.
         self._last_torque_limit: tuple[float, float] | None = None
         # Apply the ceiling up front so the guarantee holds from boot, not from
@@ -46,63 +37,33 @@ class GripperServicer(gripper_pb2_grpc.GripperServiceServicer):
         logger.info("Torque ceiling %.2f applied at startup", ceiling)
 
     def StreamState(self, request, context):
-        """Server-streaming: yields GripperFrame at the configured rate."""
+        """Server-streaming: yields every frame the grabber captures.
+
+        A client reading slower than the capture rate accumulates a backlog
+        in gRPC's buffers; such clients should poll GetLatestFrame instead.
+        """
         logger.info("StreamState: client connected")
-        sequence = 0
-        next_time = time.monotonic()
-
+        last_sequence = -1
+        count = 0
         while context.is_active():
-            # Capture JPEG then read motor positions in tight sequence
-            try:
-                jpeg_data = self._camera.capture_jpeg()
-                self._camera_failures = 0
-            except Exception as e:
+            frame = self._grabber.wait_newer(last_sequence)
+            if frame is None:
                 # A dead camera must kill the stream LOUDLY — the client must
-                # never keep acting on a frozen or absent image. (Also frees
-                # this worker thread: a blocked capture used to pin it, and
-                # with max_workers=4 a few reconnects starved the server.)
-                self._camera_failures += 1
-                logger.exception(
-                    "StreamState: camera failure %d/%d — aborting stream",
-                    self._camera_failures, MAX_CONSECUTIVE_CAMERA_FAILURES,
-                )
-                if self._camera_failures >= MAX_CONSECUTIVE_CAMERA_FAILURES:
-                    # os._exit, not sys.exit: sys.exit from a gRPC worker only
-                    # kills the thread, and the graceful shutdown path can
-                    # itself hang on the wedged pipeline. Hard nonzero exit →
-                    # systemd restarts. Gripper motors hold their last goal
-                    # through the ~10 s gap (firmware-side torque).
-                    logger.critical(
-                        "Camera wedged (%d consecutive failures) — exiting for systemd restart",
-                        self._camera_failures,
-                    )
-                    os._exit(1)
-                context.abort(grpc.StatusCode.INTERNAL, f"camera failure: {e}")
-            pos1, pos2 = self._motors.read_positions()
-            timestamp_ms = self._sync.get_timestamp_ms()
-
-            load1, load2 = self._motors.get_present_load()
-            frame = gripper_pb2.GripperFrame(
-                jpeg_data=jpeg_data,
-                motor_state=gripper_pb2.MotorState(
-                    motor1_position=pos1,
-                    motor2_position=pos2,
-                    motor1_load=load1,
-                    motor2_load=load2,
-                ),
-                timestamp_ms=timestamp_ms,
-                sequence=sequence,
-            )
+                # never keep acting on a frozen or absent image.
+                context.abort(grpc.StatusCode.INTERNAL,
+                              f"camera failure: no fresh frame within {MAX_FRAME_AGE_S:.0f}s")
             yield frame
-            sequence += 1
+            last_sequence = frame.sequence
+            count += 1
+        logger.info("StreamState: client disconnected after %d frames", count)
 
-            # Accumulator-pattern sleep to avoid drift
-            next_time += self._stream_interval
-            sleep_duration = next_time - time.monotonic()
-            if sleep_duration > 0:
-                time.sleep(sleep_duration)
-
-        logger.info("StreamState: client disconnected after %d frames", sequence)
+    def GetLatestFrame(self, request, context):
+        """Unary: the newest captured frame, returned at once."""
+        frame = self._grabber.latest()
+        if frame is None:
+            context.abort(grpc.StatusCode.INTERNAL,
+                          f"camera failure: no fresh frame within {MAX_FRAME_AGE_S:.0f}s")
+        return frame
 
     def SendMotorCommand(self, request, context):
         """Unary: send goal positions to motors (and optional torque limit)."""

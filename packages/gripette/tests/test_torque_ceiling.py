@@ -58,7 +58,7 @@ class FakeMotors:
 
 def make():
     motors = FakeMotors()
-    servicer = GripperServicer(camera=object(), motors=motors, sync=object())
+    servicer = GripperServicer(grabber=object(), motors=motors, sync=object())
     return servicer, motors
 
 

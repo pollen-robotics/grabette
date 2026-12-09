@@ -129,6 +129,9 @@ with GripperClient("<gripette-id>:50051") as g:
               f"motors=({frame.motor1:.2f}, {frame.motor2:.2f})")
         break
 
+    frame = g.latest_frame()    # newest frame on demand: use this for inference
+                                # (a slow stream() reader falls seconds behind)
+
     m1, m2 = g.read_motors()    # lightweight, no camera
     g.torque_off()
 ```

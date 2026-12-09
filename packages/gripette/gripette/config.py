@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     # an already-trained deployment's mode or resolution, verify the streamed
     # image still matches training with ood_check.py before trusting evals.
     camera_mode: Literal["still", "video"] = "video"
-    # StreamState target rate (frames/s). Actual rate is capped by what
+    # Capture rate (frames/s) of the frame grabber, hence StreamState's rate
+    # and how fresh GetLatestFrame is. Actual rate is capped by what
     # capture+JPEG-encode achieves on the hardware (see camera_mode).
     stream_hz: float = 30.0
     # Explicit mock camera (generated placeholder frames) for dev machines
