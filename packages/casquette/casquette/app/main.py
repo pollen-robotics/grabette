@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import time as _time
 from contextlib import asynccontextmanager
@@ -95,6 +96,54 @@ def _create_backend():
             return MockBackend()
 
 
+# The ArUco tracking check in progress, if any (see casquette.aruco_check). Read
+# by the heartbeat (live progress) and by aruco_check_stop.
+_aruco_check = None
+
+
+def aruco_check_progress() -> dict | None:
+    """Live progress of the running ArUco check for the heartbeat, else None."""
+    check = _aruco_check
+    return check.progress() if check is not None else None
+
+
+async def _run_aruco_check(backend, scheduler, args: dict) -> dict:
+    """Rehearsal without recording: how often does the camera see each cube?
+
+    Runs in the command worker for the whole check (tens of seconds), which also
+    keeps a start from being run in the middle of it. The fleet refuses a start
+    while a check runs, so nothing is queued behind it in practice."""
+    global _aruco_check
+    from casquette.aruco_check import DEFAULT_DURATION_S, ArucoCheck
+
+    if backend.is_capturing:
+        return {"status": "error", "message": "recording in progress"}
+    if scheduler.is_scheduled():
+        return {"status": "error", "message": "a start is scheduled"}
+    if _aruco_check is not None:
+        return {"status": "error", "message": "an ArUco check is already running"}
+    try:
+        duration_s = float(args.get("duration_s", DEFAULT_DURATION_S))
+        warmup_s = float(args.get("warmup_s", 0.0))
+    except (TypeError, ValueError):
+        return {"status": "error", "message": f"invalid arguments: {args!r}"}
+    if math.isnan(duration_s) or math.isnan(warmup_s):  # would never end (see ArucoCheck.run)
+        return {"status": "error", "message": f"invalid arguments: {args!r}"}
+    check = ArucoCheck()
+    _aruco_check = check
+    try:
+        result = await check.run(backend.get_frame_gray, duration_s=duration_s, warmup_s=warmup_s)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("ArUco check failed")
+        return {"status": "error", "message": f"ArUco check failed: {_exc_text(e)}"}
+    finally:
+        _aruco_check = None
+    if result["frames"] == 0:
+        return {"status": "error", "message": "camera unavailable: no frame analysed",
+                "result": result}
+    return {"status": "ok", "result": result}
+
+
 async def _handle_relay_command(cmd: dict) -> dict:
     """Map fleet commands to casquette daemon actions (recording subset).
 
@@ -118,6 +167,22 @@ async def _handle_relay_command(cmd: dict) -> dict:
         args = cmd.get("args", {})
         marked = cancels.cancel(args.get("command_ids") or [])
         return {"status": "ok", "cancelled": marked, "job_id": args.get("job_id", "")}
+
+    if ctype == "aruco_check_go":
+        # Fast path too: the fleet page's 3-2-1 has ended, start counting now.
+        check = _aruco_check
+        if check is not None:
+            check.go()
+        return {"status": "ok", "running": check is not None}
+
+    if ctype == "aruco_check_stop":
+        # Fast path (see relay_client._FAST_PATH_TYPES): the check it stops is
+        # running in the command worker, so this must not queue behind it.
+        check = _aruco_check
+        if check is None:
+            return {"status": "ok", "running": False}
+        check.stop()
+        return {"status": "ok", "running": True}
 
     if ctype == "delete_raw_repos":
         # Raw-download cleanup (the fleet can't delete). Needs no daemon.
@@ -284,6 +349,9 @@ async def _handle_relay_command(cmd: dict) -> dict:
         return {"status": "error", "message": f"daemon not ready ({daemon.state.value})"}
 
     backend = daemon.backend
+
+    if ctype == "aruco_check":
+        return await _run_aruco_check(backend, scheduler, cmd.get("args", {}))
 
     if ctype == "prepare_capture":
         # Warm the hardware ahead of a synchronized start. No-op/fast on casquette
@@ -493,7 +561,8 @@ async def lifespan(app: FastAPI):
             name=settings.device_name,
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",
                           "cancel_dataset", "delete_episode", "edit_task", "delete_task",
-                          "upload_episodes", "delete_raw_repos", "logout"],
+                          "upload_episodes", "delete_raw_repos", "logout",
+                          "aruco_check", "aruco_check_stop", "aruco_check_go"],
             battery_provider=read_battery_percent,  # reported via heartbeat for the fleet UI
             tasks_provider=tm.report_tasks,
             tasks_rev_provider=tm.revision,
@@ -502,6 +571,7 @@ async def lifespan(app: FastAPI):
             # fleet must know BEFORE a start, not discover it from missing data.
             fault_provider=_fault_report,
             last_episode_provider=_last_episode_report,
+            aruco_check_provider=aruco_check_progress,
             storage_provider=_storage_report,
         )
         relay_task = asyncio.create_task(relay.run(_handle_relay_command))

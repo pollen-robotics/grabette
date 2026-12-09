@@ -414,6 +414,22 @@ class RpiBackend(Backend):
                 logger.debug("Failed to capture JPEG: %s", e)
         return None
 
+    def get_frame_gray(self):
+        """Green channel of the next main-stream frame (see Backend.get_frame_gray).
+
+        Green rather than a luma conversion: it is a plain slice, so the copy is
+        all the work done here, in the daemon, next to picamera2's threads."""
+        if self._capturing:
+            return None
+        if self._camera and self._camera._picam2:
+            try:
+                import numpy as np
+                frame = self._camera._picam2.capture_array("main")
+                return np.ascontiguousarray(frame[:, :, 1])
+            except Exception as e:
+                logger.debug("Failed to capture a gray frame: %s", e)
+        return None
+
     def get_camera_exposure_us(self) -> int:
         if self._camera is None:
             return 0
