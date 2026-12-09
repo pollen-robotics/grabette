@@ -106,6 +106,13 @@ class VideoCapture:
 
         self._picam2.start()
 
+    @classmethod
+    def mux_in_progress(cls) -> bool:
+        """Whether a stopped clip is still being muxed from .h264 to .mp4 (a few
+        seconds after a stop on the Pi Zero 2W). A power-off then would leave
+        the episode without its raw_video.mp4."""
+        return any(t.is_alive() for t in cls._live_mux_threads)
+
     def probe_frame(self, timeout_s: float = 2.0) -> bool:
         """Whether the open camera actually delivers a frame within timeout_s.
 

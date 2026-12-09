@@ -120,6 +120,11 @@ class Daemon:
             await asyncio.sleep(0.02)  # 50Hz
 
     @property
+    def error(self) -> str | None:
+        """Why the daemon failed to start or crashed (None when it did not)."""
+        return self._error
+
+    @property
     def status(self) -> dict:
         result = {
             "state": self.state.value,

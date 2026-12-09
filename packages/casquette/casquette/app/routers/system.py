@@ -48,13 +48,15 @@ def system_info():
     # Disk usage — of the card recordings land on, measured the same way as the
     # backend's free-space gate, with that gate's threshold, so the dashboard
     # can show how close the device is to refusing a start.
-    from casquette.disk import GB, free_bytes, total_bytes
+    from casquette.disk import GB, LOW_FACTOR, free_bytes, total_bytes
 
     free, total = free_bytes(settings.data_dir), total_bytes(settings.data_dir)
     if free is not None and total is not None:
         info["disk_total_gb"] = round(total / GB, 1)
         info["disk_free_gb"] = round(free / GB, 1)
         info["disk_min_free_gb"] = settings.min_free_disk_gb
+        # Below this the dashboard warns (orange): one threshold, defined here.
+        info["disk_low_gb"] = settings.min_free_disk_gb * LOW_FACTOR
 
     # CPU temperature (RPi)
     try:
@@ -158,13 +160,17 @@ async def _sudo_after(cmd: tuple[str, ...], delay_s: float) -> None:
 
 @router.post("/shutdown")
 async def system_shutdown():
-    """Cleanly power off the Pi. Refused mid-recording (it would truncate the
-    episode); fired after a short delay so the reply reaches the browser."""
-    from casquette.app.main import get_daemon_instance
+    """Cleanly power off the Pi. Refused while a recording runs, is scheduled
+    (fleet group start) or is still being saved (video mux): each would lose
+    the episode. Fired after a short delay so the reply reaches the browser."""
+    from casquette.app.routers.tasks import is_busy
+    from casquette.hardware.camera import VideoCapture
 
-    daemon = get_daemon_instance()
-    if daemon is not None and daemon.state.value == "running" and daemon.backend.is_capturing:
-        raise HTTPException(status_code=409, detail="A recording is in progress")
+    if is_busy():
+        raise HTTPException(status_code=409, detail="A recording is in progress or scheduled")
+    if VideoCapture.mux_in_progress():
+        raise HTTPException(status_code=409,
+                            detail="The last recording is still being saved, try again in a few seconds")
     if not await _sudo_without_password(_POWEROFF_CMD):
         raise HTTPException(
             status_code=500,

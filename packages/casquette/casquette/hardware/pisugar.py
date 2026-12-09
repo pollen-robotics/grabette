@@ -26,10 +26,18 @@ _EMA_ALPHA = 0.2
 # cached value in between. Also keeps the EMA's pace independent of callers.
 _READ_INTERVAL_S = 30.0
 
+# The plug state is polled by the dashboard every few seconds, on I2C bus 1
+# which it shares with the IMU: one read per this interval at most, so a
+# dashboard left open during a recording does not add traffic next to the
+# IMU's FIFO drain. Short enough that the charge mark appears quickly.
+_PLUGGED_INTERVAL_S = 5.0
+
 _lock = threading.Lock()
 _ema: float | None = None
 _last: float | None = None
 _last_read: float | None = None
+_plugged: bool | None = None
+_plugged_read: float | None = None
 
 
 def read_battery_percent() -> float | None:
@@ -68,20 +76,26 @@ def read_battery_percent() -> float | None:
 
 def read_power_plugged() -> bool | None:
     """Whether external power is plugged into the PiSugar (CTRL1 bit 7), or None
-    without a PiSugar. Read live (not throttled) so the dashboard shows the
-    charge mark the moment the casquette is plugged in. Same as grabette's
-    ``_pisugar_charging``."""
-    try:
-        import smbus2
-
-        bus = smbus2.SMBus(_I2C_BUS)
+    without a PiSugar. Cached for _PLUGGED_INTERVAL_S (shared I2C bus, see
+    above). Same as grabette's ``_pisugar_charging``."""
+    global _plugged, _plugged_read
+    with _lock:
+        now = time.monotonic()
+        if _plugged_read is not None and now - _plugged_read < _PLUGGED_INTERVAL_S:
+            return _plugged
         try:
-            ctrl1 = bus.read_byte_data(_PISUGAR_ADDR, _PISUGAR_CTRL1)
-        finally:
-            bus.close()
-        return bool(ctrl1 & _PISUGAR_POWER_PLUGGED_BIT)
-    except Exception:  # noqa: BLE001
-        return None
+            import smbus2
+
+            bus = smbus2.SMBus(_I2C_BUS)
+            try:
+                ctrl1 = bus.read_byte_data(_PISUGAR_ADDR, _PISUGAR_CTRL1)
+            finally:
+                bus.close()
+            _plugged = bool(ctrl1 & _PISUGAR_POWER_PLUGGED_BIT)
+        except Exception:  # noqa: BLE001
+            _plugged = None
+        _plugged_read = now
+        return _plugged
 
 
 def cut_power(delay_s: int = 30) -> bool:

@@ -15,8 +15,10 @@ def _reset(monkeypatch):
     # No throttle by default: each call is a fresh I2C read.
     monkeypatch.setattr(pisugar, "_READ_INTERVAL_S", 0.0)
     pisugar._ema = pisugar._last = pisugar._last_read = None
+    pisugar._plugged = pisugar._plugged_read = None
     yield
     pisugar._ema = pisugar._last = pisugar._last_read = None
+    pisugar._plugged = pisugar._plugged_read = None
 
 
 def _fake_smbus(monkeypatch, values):
@@ -108,3 +110,20 @@ def test_power_plugged_bit(monkeypatch, ctrl1, plugged):
 def test_power_plugged_without_pisugar_is_none(monkeypatch):
     _fake_smbus(monkeypatch, [OSError("no device")])
     assert pisugar.read_power_plugged() is None
+
+
+def test_power_plugged_is_cached(monkeypatch):
+    """The dashboard polls it often, on the IMU's I2C bus: one read per interval."""
+    reads = []
+
+    class Bus:
+        def __init__(self, n): pass
+        def read_byte_data(self, addr, reg):
+            reads.append(reg)
+            return 0b1010_0000
+        def close(self): pass
+
+    monkeypatch.setitem(sys.modules, "smbus2", types.SimpleNamespace(SMBus=Bus))
+    assert pisugar.read_power_plugged() is True
+    assert pisugar.read_power_plugged() is True
+    assert len(reads) == 1
