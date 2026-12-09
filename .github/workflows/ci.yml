@@ -89,3 +89,8 @@ jobs:
         #
         # --extra ui installs gradio: the dashboard tests import grabette.ui.app.
         run: uv run --package grabette --extra test --extra hf --extra vision --extra ui pytest packages/grabette/tests -q
+
+      - name: Casquette unit tests
+        # Mock backend + temp dirs, no hardware. aiohttp and huggingface-hub are
+        # base dependencies of casquette, so only the test tooling is added.
+        run: uv run --package casquette --extra test pytest packages/casquette/tests -q

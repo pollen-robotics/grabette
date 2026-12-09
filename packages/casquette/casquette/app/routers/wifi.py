@@ -38,7 +38,7 @@ _last_connect: dict = {"status": "idle", "message": ""}
 def wifi_status() -> dict:
     try:
         ssid = get_current_ssid()
-    except (OSError, FileNotFoundError):  # no nmcli (dev machine)
+    except OSError:  # no nmcli (dev machine)
         ssid = None
     return {"ssid": ssid, "ip": get_route_ip() or None, "signal_dbm": get_signal_dbm()}
 
@@ -47,7 +47,7 @@ def wifi_status() -> dict:
 def wifi_scan() -> list[dict]:
     try:
         return scan_networks()
-    except (OSError, FileNotFoundError):
+    except OSError:
         return []
 
 

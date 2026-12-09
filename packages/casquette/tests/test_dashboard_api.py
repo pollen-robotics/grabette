@@ -104,4 +104,53 @@ def test_download_several_episodes(client, tm):
     r = client.get("/api/episodes/download",
                    params=[("episode_ids", "20261120_100000"), ("episode_ids", "20261120_100100")])
     assert r.status_code == 200
-    assert r.headers["content-type"] == "application/gzip"
+    assert r.headers["content-type"] == "application/x-tar"
+
+
+def test_episode_dir_rejects_crafted_ids_for_every_caller(client, tm):
+    """The id check lives in TaskManager.episode_dir, so every caller (dashboard
+    and fleet commands alike) refuses a crafted path."""
+    with pytest.raises(ValueError):
+        tm.episode_dir("../..")
+    assert client.delete("/api/episodes/..%2F..").status_code in (400, 404)
+    assert client.get("/api/episodes/download", params={"episode_ids": "../x"}).status_code == 400
+
+
+async def test_fleet_delete_refuses_a_crafted_episode_id(tm, daemon):
+    from casquette.app.main import _handle_relay_command
+
+    victim = tm.data_dir / "keep.txt"
+    victim.write_text("x")
+    res = await _handle_relay_command(
+        {"type": "delete_episode", "id": "d", "args": {"episode_ids": [".."]}})
+    assert res["status"] == "error" and res["deleted"] == []
+    assert victim.exists() and tm.episodes_dir.exists()
+
+
+def test_download_is_a_plain_tar_written_on_the_data_card(client, tm, monkeypatch):
+    import io
+    import tarfile
+    import tempfile
+
+    made = []
+    real_mkstemp = tempfile.mkstemp
+    monkeypatch.setattr(tempfile, "mkstemp",
+                        lambda **kw: made.append(kw.get("dir")) or real_mkstemp(**kw))
+    _episode(tm, tm.get_or_create_task("t"), "20261120_100000")
+    r = client.get("/api/episodes/download", params={"episode_ids": "20261120_100000"})
+    assert r.status_code == 200
+    assert made == [tm.data_dir]                      # not /tmp (RAM tmpfs on Trixie)
+    assert not list(tm.data_dir.glob(".download-*"))  # unlinked once streaming
+    names = tarfile.open(fileobj=io.BytesIO(r.content), mode="r:").getnames()
+    assert "20261120_100000/metadata.json" in names
+
+
+def test_shutdown_refused_while_a_take_is_pending_or_saving(client, tm, monkeypatch):
+    from casquette.hardware.camera import VideoCapture
+
+    tm.create_episode(None, episode_id="20261120_100000")   # capture running
+    assert client.post("/api/system/shutdown").status_code == 409
+    tm.discard_pending_episode()
+    monkeypatch.setattr(VideoCapture, "mux_in_progress", classmethod(lambda cls: True))
+    r = client.post("/api/system/shutdown")
+    assert r.status_code == 409 and "saved" in r.json()["detail"]

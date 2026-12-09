@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TypedDict
 
 
-def write_json_atomic(path: Path, payload) -> None:
+def write_json_atomic(path: Path, payload, indent: int | None = 2) -> None:
     """Write `payload` as JSON so the file is never observed half-written.
 
     A plain write_text() truncates the target on open, so an interruption
@@ -24,7 +24,7 @@ def write_json_atomic(path: Path, payload) -> None:
     tmp = path.with_name(path.name + ".tmp")
     try:
         with open(tmp, "w") as f:
-            json.dump(payload, f, indent=2)
+            json.dump(payload, f, indent=indent)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
@@ -82,4 +82,4 @@ def write_imu_json(
         },
     }
 
-    output_path.write_text(json.dumps(imu_json))
+    write_json_atomic(output_path, imu_json, indent=None)

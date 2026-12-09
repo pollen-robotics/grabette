@@ -99,12 +99,22 @@ class GripperClient:
         return True
 
     def stream(self) -> Iterator[Frame]:
-        """Yield Frame objects from the 10Hz camera+motor stream."""
+        """Yield every captured frame. Read it at least as fast as the
+        server's stream rate, or frames queue up and arrive late — for
+        inference, use latest_frame() instead."""
         for msg in self._stub.StreamState(gripper_pb2.StreamRequest()):
-            yield Frame(
-                jpeg_data=msg.jpeg_data,
-                motor1=msg.motor_state.motor1_position,
-                motor2=msg.motor_state.motor2_position,
-                timestamp_ms=msg.timestamp_ms,
-                sequence=msg.sequence,
-            )
+            yield _to_frame(msg)
+
+    def latest_frame(self) -> Frame:
+        """The newest captured frame, whenever you are ready for one."""
+        return _to_frame(self._stub.GetLatestFrame(gripper_pb2.LatestFrameRequest()))
+
+
+def _to_frame(msg) -> Frame:
+    return Frame(
+        jpeg_data=msg.jpeg_data,
+        motor1=msg.motor_state.motor1_position,
+        motor2=msg.motor_state.motor2_position,
+        timestamp_ms=msg.timestamp_ms,
+        sequence=msg.sequence,
+    )

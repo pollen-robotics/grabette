@@ -51,23 +51,6 @@ def _is_rate_limited(e: BaseException) -> bool:
     return False
 
 
-def _read_hf_token() -> str | None:
-    """Read the HF token WITHOUT importing huggingface_hub.
-
-    The relay only needs the token string, but importing huggingface_hub costs
-    ~11 MB resident + a slow cold-boot import — and on the 512 MB Pi Zero 2W that
-    marginal memory is what tipped the device into swap-thrash and wedged the CSI
-    camera (frontend timeout). Mirror huggingface_hub.get_token()'s resolution:
-    HF_TOKEN env var, else the token file at {HF_HOME or ~/.cache/huggingface}/token
-    (honoring HF_TOKEN_PATH). The full library is still used lazily for the actual
-    upload (fleet/hf.py) — just not at startup. Read on every call, so a token
-    renewed by the OAuth refresh loop is picked up at once.
-    """
-    from casquette.fleet.auth import read_token
-
-    return read_token()
-
-
 # How often to renew the HF OAuth access token from the stored refresh token.
 # Below the token's ~1h lifetime and below fleet.auth._REFRESH_MARGIN_S, so a
 # tick always lands inside the pre-expiry window. (Same as grabette.)
@@ -514,8 +497,10 @@ async def lifespan(app: FastAPI):
     # huggingface_hub, keeping that heavy import out of the steady state.
     token_refresh_task = None
     if settings.relay_enabled:
+        from casquette.fleet.auth import read_token
+
         token_refresh_task = asyncio.create_task(_token_refresh_loop())
-        if not _read_hf_token():
+        if not read_token():
             logger.warning(
                 "no HF token — fleet relay will idle until one is set "
                 "(sign in from the dashboard, or run `huggingface-cli login` on the device)"
@@ -554,7 +539,7 @@ async def lifespan(app: FastAPI):
             if d is None:
                 return "casquette service starting"
             if d.state != DaemonState.RUNNING:
-                return f"casquette service {d.state.value}" + (f": {d._error}" if d._error else "")
+                return f"casquette service {d.state.value}" + (f": {d.error}" if d.error else "")
             return getattr(d.backend, "hardware_error", "") or ""
 
         def _storage_report():
@@ -566,7 +551,9 @@ async def lifespan(app: FastAPI):
         tm = get_task_manager()
         relay = RelayClient(
             base_url=settings.relay_url,
-            token_provider=_read_hf_token,
+            # Read on every call, without huggingface_hub (see fleet.auth),
+            # so a token renewed by the refresh loop is picked up at once.
+            token_provider=read_token,
             device_id=settings.device_id,
             name=settings.device_name,
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",

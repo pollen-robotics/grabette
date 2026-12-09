@@ -15,7 +15,7 @@ help:
 	@echo "  install-systemd   Install + enable casquette.service and casquette-bluetooth.service"
 	@echo "  install-poweroff  Allow the service user to power off the Pi from the dashboard"
 	@echo "  ensure-ble-only   Force BlueZ into BLE-only mode (ControllerMode = le)"
-	@echo "  check            Run scripts/check_hardware.py against current install"
+	@echo "  check             Run scripts/check_hardware.py against current install"
 	@echo ""
 	@echo "Prereqs before 'install-rpi':"
 	@echo "  - uv installed (https://docs.astral.sh/uv/)"

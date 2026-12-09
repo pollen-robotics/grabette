@@ -43,6 +43,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -57,6 +59,11 @@ from casquette.config import settings
 logger = logging.getLogger(__name__)
 
 UNASSIGNED_ID = "unassigned"
+
+
+# What an episode id may look like: a plain directory name (episode_id_for
+# makes "YYYYMMDD_HHMMSS"). Anything else is refused by TaskManager.episode_dir.
+_EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def episode_id_for(ts: datetime) -> str:
@@ -216,6 +223,12 @@ class TaskManager:
     # ── Episode operations ────────────────────────────────────────────
 
     def episode_dir(self, episode_id: str) -> Path:
+        """Directory of an episode. Raises ValueError for an id that is not a
+        plain name (episode ids are timestamps, see episode_id_for): ids come
+        from the dashboard and from fleet commands, and a crafted one such as
+        "../.." must never reach shutil.rmtree outside episodes_dir."""
+        if not isinstance(episode_id, str) or not _EPISODE_ID_RE.match(episode_id):
+            raise ValueError(f"Invalid episode id: {episode_id!r}")
         return self.episodes_dir / episode_id
 
     def create_episode(
@@ -422,22 +435,25 @@ class TaskManager:
             self._save()
         return n
 
-    def create_episode_archive(self, episode_id: str) -> Path:
-        ep_dir = self.episode_dir(episode_id)
-        if not ep_dir.exists():
-            raise FileNotFoundError(f"Episode {episode_id} not found")
-        archive_path = Path(tempfile.mktemp(suffix=".tar.gz"))
-        with tarfile.open(archive_path, "w:gz") as tar:
-            tar.add(ep_dir, arcname=episode_id)
-        return archive_path
+    def create_episodes_archive(self, episode_ids: list[str]) -> Path:
+        """Pack these episodes into one tar file and return its path (the
+        caller deletes it).
 
-    def create_episodes_zip(self, episode_ids: list[str]) -> Path:
-        archive_path = Path(tempfile.mktemp(suffix=".tar.gz"))
-        with tarfile.open(archive_path, "w:gz") as tar:
-            for episode_id in episode_ids:
-                ep_dir = self.episode_dir(episode_id)
-                if ep_dir.exists():
-                    tar.add(ep_dir, arcname=episode_id)
+        Not gzipped: the video is already compressed, and gzip on the Pi Zero
+        2W only burns CPU for nothing. Written on the data card, not in /tmp:
+        /tmp is a RAM tmpfs on Debian Trixie, and a multi-hundred-MB archive
+        there would eat the 416 MB the service lives in."""
+        fd, name = tempfile.mkstemp(prefix=".download-", suffix=".tar", dir=self.data_dir)
+        archive_path = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as f, tarfile.open(fileobj=f, mode="w") as tar:
+                for episode_id in episode_ids:
+                    ep_dir = self.episode_dir(episode_id)
+                    if ep_dir.exists():
+                        tar.add(ep_dir, arcname=episode_id)
+        except BaseException:
+            archive_path.unlink(missing_ok=True)  # card full mid-write: no leftover
+            raise
         return archive_path
 
     def _get_episode_info(self, episode_id: str) -> EpisodeInfo:

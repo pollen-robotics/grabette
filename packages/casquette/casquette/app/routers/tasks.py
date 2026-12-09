@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
@@ -18,24 +17,21 @@ from casquette.task import get_task_manager
 
 router = APIRouter(tags=["tasks"])
 
-# Episode ids are timestamps (episode_id_for); refusing anything else keeps a
-# crafted id from walking out of the episodes directory.
-_EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-
 # What one recording leaves behind once it is fully saved.
 REQUIRED_FILES = ("metadata.json", "raw_video.mp4", "imu_data.json", "frame_timestamps.json")
 
 
 def _episode_dir(episode_id: str) -> Path:
-    if not _EPISODE_ID_RE.match(episode_id):
-        raise HTTPException(status_code=400, detail="Invalid episode id")
-    ep_dir = get_task_manager().episode_dir(episode_id)
+    try:
+        ep_dir = get_task_manager().episode_dir(episode_id)  # validates the id
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid episode id") from None
     if not ep_dir.exists():
         raise HTTPException(status_code=404, detail="Episode not found")
     return ep_dir
 
 
-def _is_busy(episode_id: str | None = None) -> bool:
+def is_busy(episode_id: str | None = None) -> bool:
     """A capture is running or scheduled (on this episode, when one is given)."""
     from casquette.app.main import get_daemon_instance
     from casquette.fleet.capture_scheduler import get_capture_scheduler
@@ -71,8 +67,12 @@ def episode_check(ep_dir: Path) -> dict:
     }
 
 
+# The endpoints that read or change the task registry are `async def`: they run
+# on the event loop, like the relay commands and register_episode, so the
+# TaskManager (unlocked) is never touched from two threads at once. A plain
+# `def` would run in FastAPI's threadpool, concurrently with the loop.
 @router.get("/api/tasks")
-def list_tasks():
+async def list_tasks():
     tasks = []
     for t in get_task_manager().list_tasks():
         d = t.model_dump()
@@ -93,7 +93,7 @@ def _archive_response(archive_path: Path, filename: str) -> StreamingResponse:
         with f:
             yield from iter(lambda: f.read(1 << 20), b"")
 
-    return StreamingResponse(chunks(), media_type="application/gzip", headers={
+    return StreamingResponse(chunks(), media_type="application/x-tar", headers={
         "Content-Length": str(size),
         "Content-Disposition": f'attachment; filename="{filename}"',
     })
@@ -103,8 +103,8 @@ def _archive_response(archive_path: Path, filename: str) -> StreamingResponse:
 def download_episodes(episode_ids: list[str] = Query()):
     for eid in episode_ids:
         _episode_dir(eid)
-    archive = get_task_manager().create_episodes_zip(episode_ids)
-    name = f"{episode_ids[0]}.tar.gz" if len(episode_ids) == 1 else "episodes.tar.gz"
+    archive = get_task_manager().create_episodes_archive(episode_ids)
+    name = f"{episode_ids[0]}.tar" if len(episode_ids) == 1 else "episodes.tar"
     return _archive_response(archive, name)
 
 
@@ -122,16 +122,16 @@ def stream_video(episode_id: str):
 
 
 @router.delete("/api/episodes")
-def delete_all_episodes():
-    if _is_busy():
+async def delete_all_episodes():
+    if is_busy():
         raise HTTPException(status_code=409, detail="A recording is in progress")
     return {"deleted": get_task_manager().delete_all_episodes()}
 
 
 @router.delete("/api/episodes/{episode_id}")
-def delete_episode(episode_id: str):
+async def delete_episode(episode_id: str):
     _episode_dir(episode_id)
-    if _is_busy(episode_id):
+    if is_busy(episode_id):
         raise HTTPException(status_code=409, detail="This episode is still being recorded")
     get_task_manager().delete_episode(episode_id)
     return {"deleted": episode_id}

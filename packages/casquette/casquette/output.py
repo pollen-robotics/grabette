@@ -4,8 +4,25 @@ Ported from grabette-capture/grabette_capture/output.py.
 """
 
 import json
+import os
 from pathlib import Path
 from typing import TypedDict
+
+
+def _write_json_atomic(path: Path, payload) -> None:
+    """Write to a sibling temp file, then rename: a power cut or a full card
+    mid-write leaves either no file or the complete one, never a truncated
+    imu_data.json. Same as grabette.output.write_json_atomic."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w") as f:
+            json.dump(payload, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 class IMUSampleDict(TypedDict):
@@ -56,5 +73,4 @@ def write_imu_json(
         },
     }
 
-    with open(output_path, "w") as f:
-        json.dump(imu_json, f, indent=2)
+    _write_json_atomic(output_path, imu_json)

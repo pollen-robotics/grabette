@@ -7,6 +7,7 @@ from concurrent import futures
 import grpc
 
 from .config import settings
+from .grabber import FrameGrabber
 from .hardware.camera import CameraCapture
 from .hardware.motors import MotorController
 from .hardware.sync import SyncManager
@@ -58,10 +59,13 @@ def serve() -> None:
     logger.info("Camera self-check passed")
     motors.start()
     sync.start()
+    # Single capture thread feeding every camera RPC (see grabber.py).
+    grabber = FrameGrabber(camera, motors, sync, rate_hz=settings.stream_hz)
+    grabber.start()
 
     # gRPC server
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=4))
-    servicer = GripperServicer(camera, motors, sync, stream_hz=settings.stream_hz)
+    servicer = GripperServicer(grabber, motors, sync)
     gripper_pb2_grpc.add_GripperServiceServicer_to_server(servicer, server)
     server.add_insecure_port(f"{settings.host}:{settings.port}")
     server.start()
@@ -80,6 +84,7 @@ def serve() -> None:
     try:
         server.wait_for_termination()
     finally:
+        grabber.stop()
         motors.stop()
         camera.stop()
         sync.reset()

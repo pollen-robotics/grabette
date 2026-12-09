@@ -562,12 +562,13 @@ function showHealth(info) {
                charging || pct > 40 ? "good" : pct > BATT_WARN ? "warntxt" : "badtxt");
   const t = info.cpu_temp_c;
   setText("ov-temp", dash(t, " °C"), t == null ? "" : t >= 80 ? "badtxt" : t >= 70 ? "warntxt" : "");
-  const total = info.disk_total_gb, free = info.disk_free_gb, min = info.disk_min_free_gb ?? 2;
+  const total = info.disk_total_gb, free = info.disk_free_gb, min = info.disk_min_free_gb ?? diskMinGb;
+  const low = info.disk_low_gb ?? 2 * min;
   $("ov-disk-label").textContent = total ? `Space left (card: ${total} GB)` : "Space left";
   const full = free != null && free < min;
   if (free == null) setText("ov-disk", "—");
   else setText("ov-disk", full ? `⚠ ${free.toFixed(1)} GB · full` : `${free.toFixed(1)} GB`,
-               full ? "badtxt" : free < 2 * min ? "warntxt" : "");
+               full ? "badtxt" : free < low ? "warntxt" : "");
   $("ov-disk").title = full ? `Recording needs ${min} GB free. Upload and delete episodes to free space.` : "";
   $("ov-health").style.border = full ? "2px solid var(--bad)" : "";
 }

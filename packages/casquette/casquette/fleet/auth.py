@@ -1,9 +1,11 @@
 """Hugging Face authentication for casquette: OAuth (PKCE) + manual token.
 
 Ported from grabette/auth.py (same OAuth app, same fleet relay, same refresh
-logic), but without importing huggingface_hub: it costs ~11 MB resident on the
-512 MB Pi Zero 2W (see casquette.app.main._read_hf_token). HTTP goes through
-urllib; callers on the event loop run these in a thread.
+logic), but without importing huggingface_hub: it costs ~11 MB resident plus a
+slow cold import, and on the 512 MB Pi Zero 2W that margin is what tipped the
+device into swap and wedged the CSI camera. The relay's token_provider is
+read_token() below for the same reason. HTTP goes through urllib; callers on
+the event loop run these in a thread.
 
 The access token is written where huggingface_hub looks for it
 (HF_TOKEN_PATH, else HF_HOME/token), so the relay and the uploads pick it up on
