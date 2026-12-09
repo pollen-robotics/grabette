@@ -28,5 +28,11 @@ class SyncManager:
             raise RuntimeError("SyncManager not started. Call start() first.")
         return (time.monotonic() - self._start_time) * 1000.0
 
+    def to_timestamp_ms(self, monotonic_s: float) -> float:
+        """Convert a time.monotonic() value to this manager's timestamp_ms."""
+        if self._start_time is None:
+            raise RuntimeError("SyncManager not started. Call start() first.")
+        return (monotonic_s - self._start_time) * 1000.0
+
     def reset(self) -> None:
         self._start_time = None

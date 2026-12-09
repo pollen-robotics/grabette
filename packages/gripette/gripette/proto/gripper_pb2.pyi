@@ -28,6 +28,10 @@ class StreamRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class LatestFrameRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
 class GripperFrame(_message.Message):
     __slots__ = ("jpeg_data", "motor_state", "timestamp_ms", "sequence")
     JPEG_DATA_FIELD_NUMBER: _ClassVar[int]

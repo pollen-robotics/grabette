@@ -39,6 +39,11 @@ class GripperServiceStub:
                 request_serializer=gripper__pb2.StreamRequest.SerializeToString,
                 response_deserializer=gripper__pb2.GripperFrame.FromString,
                 _registered_method=True)
+        self.GetLatestFrame = channel.unary_unary(
+                '/gripette.GripperService/GetLatestFrame',
+                request_serializer=gripper__pb2.LatestFrameRequest.SerializeToString,
+                response_deserializer=gripper__pb2.GripperFrame.FromString,
+                _registered_method=True)
         self.SendMotorCommand = channel.unary_unary(
                 '/gripette.GripperService/SendMotorCommand',
                 request_serializer=gripper__pb2.MotorCommand.SerializeToString,
@@ -70,7 +75,17 @@ class GripperServiceServicer:
     """Missing associated documentation comment in .proto file."""
 
     def StreamState(self, request, context):
-        """Server-streaming: 10Hz camera frames + motor positions
+        """Server-streaming: every captured frame (GRIPPER_STREAM_HZ) + motor state.
+        A reader slower than that rate falls behind: unread frames queue in
+        gRPC's buffers (seconds of lag). For inference, poll GetLatestFrame.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetLatestFrame(self, request, context):
+        """Unary: the newest captured frame, returned at once. Polling it at your
+        own pace never lags; compare `sequence` to skip a frame already seen.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -121,6 +136,11 @@ def add_GripperServiceServicer_to_server(servicer, server):
             'StreamState': grpc.unary_stream_rpc_method_handler(
                     servicer.StreamState,
                     request_deserializer=gripper__pb2.StreamRequest.FromString,
+                    response_serializer=gripper__pb2.GripperFrame.SerializeToString,
+            ),
+            'GetLatestFrame': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetLatestFrame,
+                    request_deserializer=gripper__pb2.LatestFrameRequest.FromString,
                     response_serializer=gripper__pb2.GripperFrame.SerializeToString,
             ),
             'SendMotorCommand': grpc.unary_unary_rpc_method_handler(
@@ -175,6 +195,33 @@ class GripperService:
             target,
             '/gripette.GripperService/StreamState',
             gripper__pb2.StreamRequest.SerializeToString,
+            gripper__pb2.GripperFrame.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetLatestFrame(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/gripette.GripperService/GetLatestFrame',
+            gripper__pb2.LatestFrameRequest.SerializeToString,
             gripper__pb2.GripperFrame.FromString,
             options,
             channel_credentials,
