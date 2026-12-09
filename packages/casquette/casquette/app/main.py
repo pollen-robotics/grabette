@@ -51,35 +51,22 @@ def _is_rate_limited(e: BaseException) -> bool:
     return False
 
 
-def _read_hf_token() -> str | None:
-    """Read the HF token WITHOUT importing huggingface_hub.
+# How often to renew the HF OAuth access token from the stored refresh token.
+# Below the token's ~1h lifetime and below fleet.auth._REFRESH_MARGIN_S, so a
+# tick always lands inside the pre-expiry window. (Same as grabette.)
+_TOKEN_REFRESH_INTERVAL_S = 600
 
-    The relay only needs the token string, but importing huggingface_hub costs
-    ~11 MB resident + a slow cold-boot import — and on the 512 MB Pi Zero 2W that
-    marginal memory is what tipped the device into swap-thrash and wedged the CSI
-    camera (frontend timeout). Mirror huggingface_hub.get_token()'s resolution:
-    HF_TOKEN env var, else the token file at {HF_HOME or ~/.cache/huggingface}/token
-    (honoring HF_TOKEN_PATH). The full library is still used lazily for the actual
-    upload (fleet/hf.py) and the logout handler — just not at startup.
-    """
-    tok = os.environ.get("HF_TOKEN")
-    if tok and tok.strip():
-        return tok.strip()
-    path = os.environ.get("HF_TOKEN_PATH")
-    if not path:
-        hf_home = os.environ.get("HF_HOME")
-        if not hf_home:
-            cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(
-                os.path.expanduser("~"), ".cache"
-            )
-            hf_home = os.path.join(cache, "huggingface")
-        path = os.path.join(hf_home, "token")
-    try:
-        with open(path) as f:
-            tok = f.read().strip()
-        return tok or None
-    except OSError:
-        return None
+
+async def _token_refresh_loop() -> None:
+    from casquette.fleet.auth import get_hf_auth
+
+    auth = get_hf_auth()
+    while True:
+        try:
+            await asyncio.to_thread(auth.ensure_authenticated)
+        except Exception:  # noqa: BLE001
+            logger.debug("HF token refresh failed", exc_info=True)
+        await asyncio.sleep(_TOKEN_REFRESH_INTERVAL_S)
 
 
 def get_daemon_instance() -> Daemon | None:
@@ -164,21 +151,33 @@ async def _handle_relay_command(cmd: dict) -> dict:
         return {"status": "ok", "state": status}
 
     if ctype == "logout":
-        from huggingface_hub import logout as hf_logout
-        hf_logout()
+        # Drops the refresh token too: otherwise the refresh loop would log
+        # the device straight back in.
+        from casquette.fleet.auth import get_hf_auth
+        get_hf_auth().delete_token()
         return {"status": "ok"}
 
     if ctype == "delete_episode":
-        eid = (cmd.get("args") or {}).get("episode_id")
-        if not eid:
-            return {"status": "error", "message": "episode_id is required"}
-        try:
-            get_task_manager().delete_episode(eid)
-            return {"status": "ok", "deleted": eid}
-        except FileNotFoundError:
-            return {"status": "ok", "deleted": None, "note": "not present on this device"}
-        except Exception as e:  # noqa: BLE001
-            return {"status": "error", "message": str(e)}
+        args = cmd.get("args") or {}
+        eids = args.get("episode_ids")
+        if not isinstance(eids, list):
+            eids = [args.get("episode_id")] if args.get("episode_id") else []
+        if not eids:
+            return {"status": "error", "message": "episode_id or episode_ids is required"}
+        tm = get_task_manager()
+        deleted, absent, errors = [], [], []
+        for eid in eids:
+            try:
+                tm.delete_episode(eid)
+                deleted.append(eid)
+            except FileNotFoundError:
+                absent.append(eid)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{eid}: {e}")
+        if errors:
+            return {"status": "error", "message": "; ".join(errors),
+                    "deleted": deleted, "absent": absent}
+        return {"status": "ok", "deleted": deleted, "absent": absent}
 
     if ctype == "edit_task":
         args = cmd.get("args") or {}
@@ -297,6 +296,11 @@ async def _handle_relay_command(cmd: dict) -> dict:
             return {"status": "error", "message": "already capturing"}
         if scheduler.is_scheduled():
             return {"status": "error", "message": "a start is already scheduled"}
+        # A known hardware fault fails the start NOW, in the command result the
+        # fleet shows ("did not start: …"), instead of acking "scheduled" and
+        # failing at T0 where only the journal sees it.
+        if backend.hardware_error:
+            return {"status": "error", "message": backend.hardware_error}
         tm = get_task_manager()
         args = cmd.get("args", {})
         task_name = args.get("task_name")
@@ -422,22 +426,27 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_loop_lag_watchdog())
         logger.info("Loop-lag watchdog enabled (CASQUETTE_LOOP_WATCHDOG=1)")
 
-    # HF auth (PAT-only): best-effort check that a token is present so the relay
-    # can authenticate. No periodic refresh — a PAT is long-lived. Read the token
-    # directly (not via huggingface_hub / auth.py) to keep that heavy import out
-    # of the startup + steady-state path — see _read_hf_token.
+    # HF auth: an OAuth login's access token lasts ~1h, so renew it from the
+    # stored refresh token now (covers a reboot) and every 10 min (covers long
+    # uptimes). No-op for a manual token. fleet.auth stays clear of
+    # huggingface_hub, keeping that heavy import out of the steady state.
+    token_refresh_task = None
     if settings.relay_enabled:
-        if not _read_hf_token():
+        from casquette.fleet.auth import read_token
+
+        token_refresh_task = asyncio.create_task(_token_refresh_loop())
+        if not read_token():
             logger.warning(
                 "no HF token — fleet relay will idle until one is set "
-                "(save a PAT or run `huggingface-cli login` on the device)"
+                "(sign in from the dashboard, or run `huggingface-cli login` on the device)"
             )
 
-    # Fleet relay loop. Casquette is a pure peer — NO button listener, and no
-    # PiSugar battery / hand providers (grabette-only hardware).
+    # Fleet relay loop. Casquette is a pure peer — NO button listener and no
+    # hand provider. Battery comes from its PiSugar 3, like grabette.
     relay_task = None
     if settings.relay_enabled:
         from casquette.fleet.relay_client import RelayClient
+        from casquette.hardware.pisugar import read_battery_percent
         from casquette.task import get_task_manager
 
         def _device_activity() -> str:
@@ -450,28 +459,61 @@ async def lifespan(app: FastAPI):
                 pass
             return "idle"
 
+        def _last_episode_report():
+            """(episode id, issues) of the last take, once settled."""
+            d = get_daemon_instance()
+            if d is None or d.backend.is_capturing:
+                return None
+            return tm.last_episode_issues()
+
+        def _fault_report() -> str:
+            """Why this casquette cannot record, for the heartbeat ("" = it can).
+            A daemon that is not running has no backend fault to report, but
+            cannot record either: say so, instead of passing for healthy."""
+            d = get_daemon_instance()
+            if d is None:
+                return "casquette service starting"
+            if d.state != DaemonState.RUNNING:
+                return f"casquette service {d.state.value}" + (f": {d.error}" if d.error else "")
+            return getattr(d.backend, "hardware_error", "") or ""
+
+        def _storage_report():
+            """(free GB, minimum GB to record) on the data card, or None."""
+            from casquette.disk import GB, free_bytes
+            free = free_bytes(settings.data_dir)
+            return None if free is None else (free / GB, settings.min_free_disk_gb)
+
         tm = get_task_manager()
         relay = RelayClient(
             base_url=settings.relay_url,
-            token_provider=_read_hf_token,
+            # Read on every call, without huggingface_hub (see fleet.auth),
+            # so a token renewed by the refresh loop is picked up at once.
+            token_provider=read_token,
             device_id=settings.device_id,
             name=settings.device_name,
             capabilities=["get_state", "start_capture", "stop_capture", "prepare_capture",
                           "cancel_dataset", "delete_episode", "edit_task", "delete_task",
                           "upload_episodes", "delete_raw_repos", "logout"],
+            battery_provider=read_battery_percent,  # reported via heartbeat for the fleet UI
             tasks_provider=tm.report_tasks,
             tasks_rev_provider=tm.revision,
             activity_provider=_device_activity,
+            # Hardware faults (no IMU): the device refuses to record, and the
+            # fleet must know BEFORE a start, not discover it from missing data.
+            fault_provider=_fault_report,
+            last_episode_provider=_last_episode_report,
+            storage_provider=_storage_report,
         )
         relay_task = asyncio.create_task(relay.run(_handle_relay_command))
         logger.info("Relay started → %s (device: %s)", settings.relay_url, settings.device_id)
 
     yield
 
-    if relay_task is not None:
-        relay_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await relay_task
+    for task in (relay_task, token_refresh_task):
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
     await _daemon.stop()
     _daemon = None
 
@@ -479,8 +521,12 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     from casquette.app.routers.camera import router as camera_router
     from casquette.app.routers.daemon import router as daemon_router
+    from casquette.app.routers.hf_auth import router as hf_auth_router
     from casquette.app.routers.state import router as state_router
     from casquette.app.routers.system import router as system_router
+    from casquette.app.routers.tasks import router as tasks_router
+    from casquette.app.routers.ui import router as ui_router
+    from casquette.app.routers.wifi import router as wifi_router
 
     app = FastAPI(
         title="Casquette",
@@ -509,7 +555,10 @@ def create_app() -> FastAPI:
     app.include_router(state_router)
     app.include_router(camera_router)
     app.include_router(system_router)
-    # NOTE: the local "sessions" router is intentionally dropped in this fleet
-    # prototype (record store moved to the task model; local web UI deferred).
+    app.include_router(tasks_router)
+    app.include_router(wifi_router)
+    app.include_router(hf_auth_router)
+    # The dashboard (Overview / Episodes / Network) at "/".
+    app.include_router(ui_router)
 
     return app

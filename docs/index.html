@@ -1032,10 +1032,24 @@
                 <h2>Open your <span class="dev-name">Grabette</span> dashboard</h2>
             </div>
 
-            <div class="card" data-only="Casquette">
-                <p class="wip-title">Work in progress</p>
-                <p class="wait-note">The Casquette dashboard is coming soon.</p>
-            </div>
+                <ul class="features" data-only="Casquette">
+                    <li class="feature">
+                        <span class="feature-icon feature-icon-live"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+                        <div><div class="feature-title">Live view</div><div class="feature-sub">Camera, IMU &amp; device health</div></div>
+                    </li>
+                    <li class="feature">
+                        <span class="feature-icon feature-icon-check"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg></span>
+                        <div><div class="feature-title">Episodes</div><div class="feature-sub">Replay, check &amp; download recordings</div></div>
+                    </li>
+                    <li class="feature">
+                        <span class="feature-icon feature-icon-hf" aria-hidden="true">🤗</span>
+                        <div><div class="feature-title">Hugging Face login</div><div class="feature-sub">One-click OAuth or token</div></div>
+                    </li>
+                    <li class="feature">
+                        <span class="feature-icon feature-icon-rec"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg></span>
+                        <div><div class="feature-title">Fleet Space</div><div class="feature-sub">Record data &amp; create datasets</div></div>
+                    </li>
+                </ul>
 
                 <ul class="features" data-only="Gripette">
                     <li class="feature">
@@ -1071,7 +1085,7 @@
                     </li>
                 </ul>
 
-            <div data-only="Grabette Gripette">
+            <div data-only="Grabette Gripette Casquette">
             <div class="card" id="dashWait">
                 <p class="wait-note">Finish <b>WiFi setup</b> — the link appears once the <span class="dev-name">Grabette</span>
                  reports its IP address.<br> Or you can also use : <a class="bookmark-url" id="dashMdns" target="_blank" rel="noopener">http://&lt;hostname&gt;.local:8000/</a> </p>
@@ -1100,10 +1114,9 @@
     // HKDF context string — must match HKDF_INFO in bluetooth_service.py exactly.
     const HKDF_INFO = 'grabette-wifi-psk-v1';
 
-    // Each product serves its dashboard on its own port: grabette/config.py and
-    // gripette's webui.py default to 8000 (never on the same device), and
-    // casquette/config.py to 8001.
-    const DASHBOARD_PORTS = { Grabette: 8000, Casquette: 8001, Gripette: 8000 };
+    // Each product serves its dashboard on port 8000 (grabette/config.py,
+    // casquette/config.py, gripette's webui.py) — never two on the same device.
+    const DASHBOARD_PORTS = { Grabette: 8000, Casquette: 8000, Gripette: 8000 };
 
     let selectedType = null;    // picked on the first tab; null locks the others
     let connectedType = null;   // 'Grabette' | 'Gripette' | 'Casquette'

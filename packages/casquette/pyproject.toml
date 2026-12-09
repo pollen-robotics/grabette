@@ -25,12 +25,21 @@ dependencies = [
 rpi = [
     "picamera2",
     "adafruit-extended-bus",
+    # PiSugar 3 battery gauge (I2C), reported to the fleet.
+    "smbus2",
     # numpy intentionally not pinned — comes from system via
     # --system-site-packages (set by `make install-rpi`). On current Pi OS
     # Bookworm and Trixie aarch64 both ship numpy 2.x, and the apt-installed
     # python3-picamera2 is built against that. Pinning to numpy<2 would
     # force uv to build 1.26.4 from source (no aarch64 wheel for cpython
     # 3.13 / 3.11.15) — ~30 min on a Pi Zero 2W. Same pattern as grabette.
+]
+# Test tooling. pytest-asyncio drives the async tests/fixtures
+# (asyncio_mode = "auto" below); httpx backs FastAPI's TestClient.
+test = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "httpx>=0.27",
 ]
 
 [build-system]

@@ -45,13 +45,16 @@ class Settings(BaseSettings):
 
     # Server
     host: str = "0.0.0.0"
-    port: int = 8001
+    port: int = 8000
 
     # Backend
     backend: str = "auto"  # "auto", "mock", or "rpi"
 
     # Data
     data_dir: Path = Path.home() / "casquette-data"
+    # Recording is refused below this much free space on the data card (same
+    # threshold as grabette): a take that runs the card dry corrupts the episode.
+    min_free_disk_gb: float = 2.0
 
     # Camera
     camera_fps: int = 46

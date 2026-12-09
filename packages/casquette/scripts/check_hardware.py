@@ -59,47 +59,32 @@ def check_camera():
 
 
 def check_imu():
-    bus = settings.imu_i2c_bus
-    section(f"IMU (BMI088, I2C bus {bus})")
+    """Probe the same IMU candidates as the service (settings.imu_candidates),
+    with the same auto-detection, and read one live sample."""
+    tried = ", ".join(f"{sensor} on bus {bus}" for sensor, bus, _ in settings.imu_candidates)
+    section(f"IMU (auto-detect: {tried})")
     try:
-        from adafruit_extended_bus import ExtendedI2C
-        i2c = ExtendedI2C(bus)
+        from casquette.hardware.imu import detect_imu_capture
+        from casquette.hardware.sync import SyncManager
 
-        # Check accelerometer chip ID (should be 0x1E)
-        buf = bytearray(1)
-        i2c.writeto_then_readfrom(0x19, bytes([0x00]), buf)
-        # BMI088 accel needs a dummy read first
-        i2c.writeto_then_readfrom(0x19, bytes([0x00]), buf)
-        accel_id = buf[0]
-        if accel_id == 0x1E:
-            ok(f"Accelerometer chip ID: 0x{accel_id:02X}")
-        else:
-            fail(f"Accelerometer chip ID: 0x{accel_id:02X} (expected 0x1E)")
-
-        # Check gyroscope chip ID (should be 0x0F). HAT BMI088 has SDO2
-        # strapped low, putting the gyro at 0x68 (the BMI088 driver's
-        # DEFAULT_GYRO_ADDR matches).
-        from casquette.hardware.bmi088 import DEFAULT_GYRO_ADDR
-        i2c.writeto_then_readfrom(DEFAULT_GYRO_ADDR, bytes([0x00]), buf)
-        gyro_id = buf[0]
-        if gyro_id == 0x0F:
-            ok(f"Gyroscope chip ID: 0x{gyro_id:02X}")
-        else:
-            fail(f"Gyroscope chip ID: 0x{gyro_id:02X} (expected 0x0F)")
-
-        # Read raw accel data
-        data = bytearray(6)
-        i2c.writeto_then_readfrom(0x19, bytes([0x12]), data)
-        ax = int.from_bytes(data[0:2], "little", signed=True)
-        ay = int.from_bytes(data[2:4], "little", signed=True)
-        az = int.from_bytes(data[4:6], "little", signed=True)
-        scale = 6 * 9.81 / 32768
-        ok(f"Accel raw: ({ax*scale:.2f}, {ay*scale:.2f}, {az*scale:.2f}) m/s²")
-
-        i2c.deinit()
-        return True
-    except ImportError:
-        fail("adafruit-extended-bus not installed")
+        imu = detect_imu_capture(SyncManager(), settings.imu_candidates, settings.imu_hz)
+        if imu is None:
+            fail(f"no IMU answered on I2C; tried {tried}")
+            return False
+        try:
+            ok(f"{imu.sensor} detected on I2C bus {imu.i2c_bus}")
+            live = imu.read_live()
+            if live is None:
+                fail("IMU detected but returned no sample")
+                return False
+            (ax, ay, az), (gx, gy, gz) = live
+            ok(f"Accel: ({ax:.2f}, {ay:.2f}, {az:.2f}) m/s²")
+            ok(f"Gyro:  ({gx:.3f}, {gy:.3f}, {gz:.3f}) rad/s")
+            return True
+        finally:
+            imu.close()
+    except ImportError as e:
+        fail(f"IMU driver dependency missing: {e}")
         return False
     except Exception as e:
         fail(str(e))

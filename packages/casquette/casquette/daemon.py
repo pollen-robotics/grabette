@@ -120,11 +120,20 @@ class Daemon:
             await asyncio.sleep(0.02)  # 50Hz
 
     @property
+    def error(self) -> str | None:
+        """Why the daemon failed to start or crashed (None when it did not)."""
+        return self._error
+
+    @property
     def status(self) -> dict:
         result = {
             "state": self.state.value,
             "backend": type(self.backend).__name__,
             "error": self._error,
+            # Why the backend refuses to record ("" = it can): camera, IMU, full
+            # card, a part that recorded nothing. The same text the fleet gets
+            # in the heartbeat, so the dashboard names the refusal too.
+            "hardware_error": getattr(self.backend, "hardware_error", ""),
         }
         if self.state == DaemonState.RUNNING:
             result["sensor"] = self.backend.get_state().model_dump()

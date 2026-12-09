@@ -106,6 +106,39 @@ class VideoCapture:
 
         self._picam2.start()
 
+    @classmethod
+    def mux_in_progress(cls) -> bool:
+        """Whether a stopped clip is still being muxed from .h264 to .mp4 (a few
+        seconds after a stop on the Pi Zero 2W). A power-off then would leave
+        the episode without its raw_video.mp4."""
+        return any(t.is_alive() for t in cls._live_mux_threads)
+
+    def probe_frame(self, timeout_s: float = 2.0) -> bool:
+        """Whether the open camera actually delivers a frame within timeout_s.
+
+        Opening is not proof: a camera whose frontend timed out opens fine and
+        then never produces a frame. Non-blocking job + bounded wait, so a
+        wedged camera costs timeout_s, not a hang."""
+        if self._picam2 is None:
+            return False
+        try:
+            job = self._picam2.capture_metadata(wait=False)
+            job.get_result(timeout=timeout_s)
+            return True
+        except Exception as e:  # noqa: BLE001 — TimeoutError, libcamera errors
+            logger.warning("Camera probe: no frame within %.1fs (%s)", timeout_s, e)
+            return False
+
+    def close(self) -> None:
+        """Release the camera. Safe after a partial init_camera, and twice."""
+        if self._picam2 is not None:
+            try:
+                self._picam2.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._picam2 = None
+        self._encoder = None
+
     def set_exposure_us(self, us: int) -> int:
         """Set fixed exposure at runtime. Returns the value actually applied.
 

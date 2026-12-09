@@ -43,6 +43,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -57,6 +59,11 @@ from casquette.config import settings
 logger = logging.getLogger(__name__)
 
 UNASSIGNED_ID = "unassigned"
+
+
+# What an episode id may look like: a plain directory name (episode_id_for
+# makes "YYYYMMDD_HHMMSS"). Anything else is refused by TaskManager.episode_dir.
+_EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def episode_id_for(ts: datetime) -> str:
@@ -120,6 +127,11 @@ class TaskManager:
         # Bumped on every _save (i.e. every mutation). The relay watches it to
         # know when to re-report this device's tasks to the fleet.
         self._revision: int = 0
+        # The last take this device was part of, reported to the fleet on the
+        # heartbeat (see last_episode_issues): (episode_id, start_failed). Not
+        # persisted — the fleet only cares about the take that just happened.
+        self._last_take: tuple[str, bool] | None = None
+        self._last_issues: tuple[str, list[str]] | None = None  # cache
 
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.episodes_dir.mkdir(parents=True, exist_ok=True)
@@ -211,6 +223,12 @@ class TaskManager:
     # ── Episode operations ────────────────────────────────────────────
 
     def episode_dir(self, episode_id: str) -> Path:
+        """Directory of an episode. Raises ValueError for an id that is not a
+        plain name (episode ids are timestamps, see episode_id_for): ids come
+        from the dashboard and from fleet commands, and a crafted one such as
+        "../.." must never reach shutil.rmtree outside episodes_dir."""
+        if not isinstance(episode_id, str) or not _EPISODE_ID_RE.match(episode_id):
+            raise ValueError(f"Invalid episode id: {episode_id!r}")
         return self.episodes_dir / episode_id
 
     def create_episode(
@@ -276,16 +294,46 @@ class TaskManager:
         self.active_task_id = target["id"]
         if self._session_active:
             self._session_count += 1
+        self._last_take = (eid, False)
         self._save()
 
-    def discard_pending_episode(self) -> None:
+    @property
+    def pending_episode_id(self) -> str | None:
+        """The episode a capture in progress is writing to, if any."""
+        return self._pending_episode[0] if self._pending_episode else None
+
+    def delete_all_episodes(self) -> int:
+        """Delete every filed episode and every named task (they would all be
+        empty). Leaves a pending capture alone. Returns how many were deleted."""
+        count = 0
+        for t in self._tasks:
+            for eid in t["episode_ids"]:
+                ep_dir = self.episode_dir(eid)
+                if ep_dir.exists():
+                    shutil.rmtree(ep_dir)
+                    count += 1
+            t["episode_ids"] = []
+            t.pop("episode_members", None)
+        self._tasks = [t for t in self._tasks if t["id"] == UNASSIGNED_ID]
+        self.active_task_id = UNASSIGNED_ID
+        self._save()
+        return count
+
+    def discard_pending_episode(self, start_failed: bool = False) -> None:
         """Drop a pending (created-but-never-registered) episode, removing its
         directory. Used when a capture fails to start so no empty episode is
-        left behind."""
+        left behind.
+
+        start_failed=True when the capture was SUPPOSED to run but could not
+        start (as opposed to a start cancelled before T0): the take is then
+        reported to the fleet with the "start_failed" issue, so the operator
+        learns this device is missing from it."""
         pending = self._pending_episode
         self._pending_episode = None
         if pending is None:
             return
+        if start_failed:
+            self._last_take = (pending[0], True)
         ep_dir = self.episode_dir(pending[0])
         if ep_dir.exists():
             shutil.rmtree(ep_dir, ignore_errors=True)
@@ -387,22 +435,25 @@ class TaskManager:
             self._save()
         return n
 
-    def create_episode_archive(self, episode_id: str) -> Path:
-        ep_dir = self.episode_dir(episode_id)
-        if not ep_dir.exists():
-            raise FileNotFoundError(f"Episode {episode_id} not found")
-        archive_path = Path(tempfile.mktemp(suffix=".tar.gz"))
-        with tarfile.open(archive_path, "w:gz") as tar:
-            tar.add(ep_dir, arcname=episode_id)
-        return archive_path
+    def create_episodes_archive(self, episode_ids: list[str]) -> Path:
+        """Pack these episodes into one tar file and return its path (the
+        caller deletes it).
 
-    def create_episodes_zip(self, episode_ids: list[str]) -> Path:
-        archive_path = Path(tempfile.mktemp(suffix=".tar.gz"))
-        with tarfile.open(archive_path, "w:gz") as tar:
-            for episode_id in episode_ids:
-                ep_dir = self.episode_dir(episode_id)
-                if ep_dir.exists():
-                    tar.add(ep_dir, arcname=episode_id)
+        Not gzipped: the video is already compressed, and gzip on the Pi Zero
+        2W only burns CPU for nothing. Written on the data card, not in /tmp:
+        /tmp is a RAM tmpfs on Debian Trixie, and a multi-hundred-MB archive
+        there would eat the 416 MB the service lives in."""
+        fd, name = tempfile.mkstemp(prefix=".download-", suffix=".tar", dir=self.data_dir)
+        archive_path = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as f, tarfile.open(fileobj=f, mode="w") as tar:
+                for episode_id in episode_ids:
+                    ep_dir = self.episode_dir(episode_id)
+                    if ep_dir.exists():
+                        tar.add(ep_dir, arcname=episode_id)
+        except BaseException:
+            archive_path.unlink(missing_ok=True)  # card full mid-write: no leftover
+            raise
         return archive_path
 
     def _get_episode_info(self, episode_id: str) -> EpisodeInfo:
@@ -429,6 +480,40 @@ class TaskManager:
             has_video=video_path.exists(),
             has_imu=imu_path.exists(),
         )
+
+    def last_episode_issues(self) -> tuple[str, list[str]] | None:
+        """(episode id, issues) of the last take, for the fleet heartbeat.
+
+        Issues: "start_failed" (the capture never started — nothing recorded),
+        "metadata" (no readable metadata.json), "camera" (0 video frames),
+        "imu" (0 IMU samples). Empty list = take saved fine. None when there is
+        no take to report (none yet, or the episode was since deleted).
+        Call only once the take's files are written (i.e. not while capturing).
+        """
+        if self._last_take is None:
+            return None
+        eid, start_failed = self._last_take
+        if start_failed:
+            return (eid, ["start_failed"])
+        ep_dir = self.episode_dir(eid)
+        if not ep_dir.exists():
+            return None
+        if self._last_issues is None or self._last_issues[0] != eid:
+            self._last_issues = (eid, self._episode_issues(ep_dir))
+        return self._last_issues
+
+    @staticmethod
+    def _episode_issues(ep_dir: Path) -> list[str]:
+        try:
+            meta = json.loads((ep_dir / "metadata.json").read_text())
+        except (OSError, ValueError):
+            return ["metadata"]
+        issues = []
+        if not meta.get("frame_count"):
+            issues.append("camera")
+        if not meta.get("imu_sample_count"):
+            issues.append("imu")
+        return issues
 
     def revision(self) -> int:
         """Monotonic counter bumped on every task-registry change. The relay

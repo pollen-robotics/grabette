@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casquette</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="/static/fonts/SourceSansPro-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/SourceSansPro-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  /* The grabette dashboard's look (Gradio's default light theme as grabette
+     styles it: its sizes, colours, radii and fonts, measured from the page),
+     rebuilt in plain HTML + CSS. Gradio itself is too heavy for the 512 MB
+     Pi Zero 2W; all of this is drawn by the browser and costs the Pi nothing. */
+  @font-face { font-family:"Grabette Sans"; font-weight:400; font-display:swap;
+               src:url("/static/fonts/SourceSansPro-Regular.woff2") format("woff2"); }
+  @font-face { font-family:"Grabette Sans"; font-weight:600 700; font-display:swap;
+               src:url("/static/fonts/SourceSansPro-Bold.woff2") format("woff2"); }
+  @font-face { font-family:"Grabette Mono"; font-weight:400; font-display:swap;
+               src:url("/static/fonts/IBMPlexMono-Regular.woff2") format("woff2"); }
+  @font-face { font-family:"Grabette Mono"; font-weight:600 700; font-display:swap;
+               src:url("/static/fonts/IBMPlexMono-Bold.woff2") format("woff2"); }
+  :root { --fg:#27272a; --sub:#a1a1aa; --label:#94a3b8; --muted:#64748b; --line:#e4e4e7; --card:#fafafa;
+          --ok:#10b981; --bad:#ef4444; --warn:#f59e0b; --orange:#f97316; --dark:#1a1a2e;
+          --font:"Grabette Sans", ui-sans-serif, system-ui, sans-serif;
+          --mono:"Grabette Mono", ui-monospace, Consolas, monospace;
+          /* grabette pins its title and the HF button to the system stack */
+          --sys:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          --tile-h:200px; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--fg); font:14px/1.5 var(--font); }
+  a { color:inherit; }
+
+  /* Top bar: the tabs, right-aligned, active one boxed (Gradio's page nav). */
+  .topnav { padding:8px 0; border-bottom:1px solid var(--line); }
+  .topnav nav { max-width:1280px; margin:0 auto; padding:0 32px; display:flex; justify-content:flex-end; gap:8px; }
+  .topnav a { font-size:16px; line-height:24px; padding:4px 8px; border:1px solid transparent; border-radius:4px;
+              color:#bbbbc2; text-decoration:none; white-space:nowrap; }
+  .topnav a:hover { color:var(--fg); }
+  .topnav a.on { color:var(--fg); background:#fff; border-color:var(--line); }
+  .wrap { max-width:1280px; margin:0 auto; padding:16px 32px 48px; }
+  .in { padding:0 12px; }  /* Gradio's HTML blocks sit 12px in from the row edge */
+
+  .titlebar { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  h1 { margin:0; padding:3px 12px 0; font:700 26px/1.3 var(--sys); color:var(--fg); }
+  #poweroff { background:#000; color:#fff; font:600 16.8px/25.2px var(--font); padding:7.2px 17.6px; height:40px; }
+  #poweroff:hover { background:#333; }
+  .msg { color:var(--muted); font-size:13px; min-height:1.2em; margin-top:6px; }
+  .msg.err { color:var(--bad); }
+  #titlemsg:empty { display:none; }  /* only takes room once there is a power-off notice */
+
+  .page { display:none; } .page.on { display:block; }
+  .group { margin:26px 0 .6rem; }
+  .group-t { font-size:17.6px; font-weight:700; line-height:1.4; }
+  .group-h { font-size:13.6px; opacity:.7; line-height:1.4; }
+  .rule { height:1px; background:var(--line); margin:22.4px 12px 17.6px; }
+  .rule-bottom { display:none; }
+
+  /* Overview checks: whether it can record, then one chip per part. */
+  #checks { display:flex; flex-wrap:wrap; gap:.4rem; margin:16px 0; }
+  .pill { display:inline-flex; align-items:center; white-space:nowrap; padding:4.8px 11.2px; border-radius:999px;
+          font-size:13.12px; font-weight:700; color:#fff; line-height:1.4; }
+  .pill.rec { animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.55; } }
+  .chip { display:inline-flex; align-items:baseline; gap:.4rem; white-space:nowrap; padding:4.8px 11.2px;
+          border-radius:999px; font-size:13.12px; border:1px solid; line-height:1.4; }
+  .chip .mk { font-weight:700; } .chip .lb { opacity:.75; }
+  .notes { width:100%; font-size:13.12px; opacity:.75; }
+  /* What stops the recording: grabette's red callout. */
+  .callout { margin:0 0 16px; padding:11.2px 16px; border-radius:12px; background:#ef44441a; border:1px solid #ef444466; }
+  .callout-t { display:flex; align-items:center; gap:.6rem; font-weight:700; font-size:16.32px; }
+  .callout-t .ic { font-size:1.2rem; line-height:1; }
+  .callout ul { list-style:none; margin:.35rem 0 0; padding:0; display:grid; gap:.15rem; }
+  .callout li { display:flex; gap:.5rem; align-items:baseline; }
+  .callout li .mk { color:var(--bad); font-weight:800; }
+
+  /* Tiles: four columns on a laptop, two on a tablet, one on a phone. */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:16px; }
+  .label { font-size:11.52px; letter-spacing:.09em; text-transform:uppercase; color:var(--label); line-height:16px; margin-bottom:16px; }
+  .label .note { text-transform:none; letter-spacing:0; }
+  .media { height:var(--tile-h); display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  #cam { max-width:100%; max-height:100%; object-fit:contain; display:block; transition:opacity .2s; }
+  .card { height:var(--tile-h); display:flex; flex-direction:column; justify-content:space-evenly; background:var(--card);
+          border:1px solid var(--line); border-radius:14px; padding:13.6px 16px; overflow:hidden; }
+  .kv b { display:block; font-size:10.88px; letter-spacing:.09em; text-transform:uppercase; color:var(--sub); font-weight:400; line-height:1.5; }
+  .kv span { font-size:15.2px; font-weight:600; word-break:break-all; line-height:1.4; }
+  .kv span.mono, .mono { font-family:var(--mono); font-size:13px; font-weight:400; }
+  .tilebtn { display:flex; justify-content:center; margin-top:28px; }
+  .good { color:var(--ok); } .badtxt { color:var(--bad); } .warntxt { color:#f97316; } .dimtxt { color:var(--muted); }
+
+  /* Buttons: Gradio's sizes. */
+  button, .btn { border:0; border-radius:6px; font-family:var(--font); cursor:pointer; text-decoration:none;
+                 display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .sm { width:160px; height:26px; padding:4px 6px; font-size:12px; font-weight:400; line-height:18px; background:#e4e4e7; color:#000; }
+  .sm.primary { background:var(--orange); color:#fff; } .sm.stop { background:var(--bad); color:#fff; }
+  .lg { height:40px; padding:8px 16px; font-size:16px; font-weight:600; line-height:24px; }
+  .lg.dark { background:var(--dark); color:#fff; } .lg.dark:hover { background:#2a2a4a; }
+  .lg.black { background:#000; color:#fff; } .lg.black:hover { background:#333; }
+  .cta { display:flex; justify-content:center; flex-wrap:wrap; gap:16px; margin:16px 0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+
+  /* Account & fleet: two slabs of one shape (grabette's _ERRAND_BUTTON). */
+  .tiles2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; }
+  .slab { display:flex; align-items:center; justify-content:center; gap:.5rem; width:100%; height:56px; padding:0 1rem;
+          border:0; border-radius:9px; color:#fff; font-weight:700; text-decoration:none; text-align:center;
+          box-shadow:0 4px 14px rgba(0,0,0,.22); }
+  .slab.fleet { background:linear-gradient(135deg,#10b981,#3b82f6); font-size:14px; }
+  .slab.oauth { background:linear-gradient(135deg,#f59e0b,#ef4444); font:700 16px var(--sys); }
+  .slab.oauth:disabled { opacity:.7; }
+  .slab.who { justify-content:space-between; padding:0 .75rem 0 1.1rem; font:700 14.4px var(--sys);
+              background:linear-gradient(135deg,#6366f1,#8b5cf6); }
+  .slab.who button { background:rgba(255,255,255,.2); color:#fff; padding:.3rem .75rem; font:600 .8rem var(--sys); border-radius:7px; }
+  .hfw { font:14.4px var(--sys); }
+  .hfw .or { text-align:center; margin:.5rem 0 0; color:var(--muted); font-size:12.48px; text-decoration:underline; cursor:pointer; }
+  .hfw .tok { display:flex; gap:.5rem; margin:.5rem 0; }
+  .hfw .tok input { flex:1; padding:.45rem; border-radius:7px; border:1px solid #cbd5e1; font-family:monospace; min-width:0; }
+  .hfw .tok button { padding:.45rem .9rem; border-radius:7px; font-weight:600; background:var(--warn); color:#fff; font-family:var(--sys); }
+  .hfw .foot { color:var(--muted); font-size:12.48px; margin:0; }
+  .hfw .foot a { color:#2563eb; }
+
+  input[type=text], input[type=password], select { font:14px var(--font); padding:6px 12px; border:1px solid var(--line);
+            border-radius:4px; background:#fff; color:var(--fg); min-width:0; }
+
+  /* Episodes: Gradio's dataframe look. */
+  #task { width:100%; max-width:420px; height:40px; }
+  .tablebar { display:flex; justify-content:flex-end; margin:24px 0 8px; }
+  #filter { width:216px; height:24px; padding:2px 8px; font-size:13px; }
+  table { width:100%; border-collapse:separate; border-spacing:0; font:14px/21px var(--mono); }
+  th, td { text-align:left; padding:8px; white-space:nowrap; border-left:1px solid var(--line); border-top:1px solid var(--line); }
+  th:first-child, td:first-child { border-left:0; }
+  thead th { border-top:0; font-weight:700; background:#fff; position:sticky; top:0; }
+  tbody tr { cursor:pointer; } tbody tr:hover { background:#fafafa; } tbody tr.sel { background:#fff7ed; }
+  td.num, th.num { text-align:right; }
+  .tablewrap { overflow:auto; border:1px solid var(--line); border-radius:4px; max-height:60vh; }
+  .empty { padding:24px; text-align:center; color:var(--muted); font-family:var(--font); }
+  video { width:100%; max-height:60vh; background:#000; border-radius:8px; display:block; }
+  .checkcard { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:13.6px 16px; margin-top:12px; }
+  .checkcard ul { margin:8px 0 0; padding-left:0; list-style:none; }
+  .checkcard li { margin:3px 0; }
+
+  /* Network: one column, and grabette's WiFi setup list. */
+  .narrow { max-width:640px; margin:0 auto; padding:0 12px; }
+  .wifi { max-width:480px; margin:0 auto; padding:20px; font-family:sans-serif; color:#111827; }
+  .wifi h3 { color:var(--orange); font-size:1.3rem; margin:0 0 16px; }
+  .wifi .status { font-size:.85rem; color:var(--muted); margin-bottom:12px; min-height:1.2em; }
+  .wifi .status.err { color:#dc2626; }
+  .nets { list-style:none; margin:0 0 16px; padding:0; }
+  .net { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; margin-bottom:4px; border-radius:6px;
+         background:#f8fafc; cursor:pointer; border:1px solid #e2e8f0; font-size:16px; }
+  .net:hover, .net.sel { background:#fff7ed; border-color:var(--orange); }
+  .net .signal { font-size:.75rem; color:var(--label); }
+  .wifi .form { background:#f8fafc; border-radius:8px; padding:16px; margin-bottom:12px; border:1px solid #e2e8f0; }
+  .wifi .form label { display:block; margin-bottom:6px; color:var(--orange); font-size:.9rem; }
+  .wifi .pw-row { display:flex; gap:8px; margin-bottom:12px; }
+  .wifi .pw-row input { flex:1; padding:8px 10px; border-radius:4px; border:1px solid #cbd5e1; font-size:1rem; font-family:sans-serif; }
+  .wifi button { padding:10px 20px; border-radius:6px; background:var(--orange); color:#fff; font:600 1rem sans-serif; }
+  .wifi button:hover { background:#ea6c0a; }
+  .wifi button.secondary { background:#f1f5f9; color:#374151; font-weight:400; border:1px solid #e2e8f0; }
+  .wifi button.toggle { padding:8px 14px; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:4px; color:#475569; font:.85rem sans-serif; }
+  .wifi .hint { font-size:.8rem; color:var(--muted); margin:10px 0 0; }
+
+  @media (max-width:560px) {
+    /* A device that cannot record says so first, then the errands, then the tiles. */
+    #page-overview.on { display:flex; flex-direction:column; }
+    #ov-checks { order:1; } #ov-data { order:2; } #ov-account { order:3; } #ov-status { order:4; } #ov-tiles { order:5; }
+    .rule-top { display:none; } .rule-bottom { display:block; }
+    .cta .btn { width:100%; }
+    .topnav nav { justify-content:center; gap:.1rem; padding:0 .25rem; }
+    .topnav a { font-size:.8rem; padding:.25rem .4rem; }
+    .wrap { padding:12px 32px 32px; }
+    h1 { font-size:22px; }
+    #poweroff { font-size:14px; padding:6px 12px; height:36px; }
+  }
+</style>
+</head>
+<body>
+<div class="topnav">
+  <nav>
+    <a href="#overview" data-page="overview">Overview</a>
+    <a href="#episodes" data-page="episodes">Episodes</a>
+    <a href="#network" data-page="network">Network</a>
+  </nav>
+</div>
+<div class="wrap">
+  <div class="titlebar">
+    <h1>CASQUETTE</h1>
+    <button id="poweroff">⛔ Power off</button>
+  </div>
+  <div id="titlemsg" class="msg in"></div>
+
+  <!-- ═════════════════════════════ Overview ═════════════════════════════ -->
+  <div class="page" id="page-overview">
+    <div class="group in" id="ov-status">
+      <div class="group-t">Casquette status</div>
+      <div class="group-h">What your Casquette sees and how it is doing right now.</div>
+    </div>
+    <!-- Whether it can record, then one chip per part (grabette's _ov_checks_html). -->
+    <div id="ov-checks">
+      <div id="checks"></div>
+      <!-- What stops the recording, one line per fault: the text the fleet shows. -->
+      <div id="fault" class="callout" style="display:none"></div>
+    </div>
+
+    <div class="tiles" id="ov-tiles">
+      <div>
+        <div class="label">Camera <span id="camage" class="note"></span></div>
+        <div class="media"><img id="cam" alt="camera"></div>
+      </div>
+      <div>
+        <div class="label">IMU</div>
+        <div class="card">
+          <div class="kv"><b>Accelerometer (m/s²)</b><span id="accel" class="mono">—</span></div>
+          <div class="kv"><b>Gyroscope (rad/s)</b><span id="gyro" class="mono">—</span></div>
+          <canvas id="imuplot" height="50" style="width:100%;height:50px;display:block"></canvas>
+        </div>
+      </div>
+      <div>
+        <div class="label">Device</div>
+        <div class="card">
+          <div class="kv"><b>Name</b><span id="ov-name">—</span></div>
+          <div class="kv"><b>IP address</b><span id="ov-ip">—</span></div>
+          <div class="kv"><b>Network</b><span id="ov-net">—</span></div>
+          <div class="kv"><b>Device id</b><span id="ov-id" class="mono">—</span></div>
+        </div>
+        <div class="tilebtn"><a class="btn sm" href="#network">Change network</a></div>
+      </div>
+      <div>
+        <div class="label">Health</div>
+        <!-- Same rows and colours as grabette's Overview health card. -->
+        <div class="card" id="ov-health">
+          <div class="kv"><b>Battery</b><span id="ov-batt">—</span></div>
+          <div class="kv"><b>Temperature</b><span id="ov-temp">—</span></div>
+          <div class="kv"><b id="ov-disk-label">Space left</b><span id="ov-disk">—</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- On a phone: checks, then Casquette data, then Account & fleet, then the
+         status tiles (grabette's #ov-data / #ov-account order). -->
+    <div id="ov-data">
+    <div class="rule rule-top"></div>
+    <div class="group in" style="margin-top:0">
+      <div class="group-t">Casquette data</div>
+      <div class="group-h">Browse what is on the device.</div>
+    </div>
+    <div class="cta"><a class="btn lg dark" href="#episodes">See recorded episodes →</a></div>
+    </div>
+
+    <div id="ov-account">
+    <div class="rule"></div>
+    <div class="group in" style="margin-top:0">
+      <div class="group-t">Account &amp; fleet</div>
+      <div class="group-h">Sign in to Hugging Face, and open the Fleet Space to start recording organized data and creating datasets.</div>
+    </div>
+    <div class="tiles2" style="margin-top:16px">
+      <div>
+        <div class="label">HuggingFace account</div>
+        <!-- grabette's login widget, "button" skin (webauth._BUTTON_CSS). -->
+        <div class="hfw">
+          <div id="hf-in" class="slab who" style="display:none">
+            <span>Logged in as <b id="hf-user">—</b></span>
+            <button id="hf-logout">Logout</button>
+          </div>
+          <div id="hf-out" style="display:none">
+            <button id="hf-oauth" class="slab oauth">One-click login (OAuth)</button>
+            <p class="or" id="hf-token-toggle">or use a token</p>
+            <div id="hf-token-box" style="display:none">
+              <div class="tok">
+                <input id="hf-token" type="password" placeholder="hf_..." autocomplete="off">
+                <button id="hf-save">Save</button>
+              </div>
+              <p class="foot">Token: <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">hf.co/settings/tokens</a></p>
+            </div>
+          </div>
+          <div id="hf-msg" class="msg"></div>
+        </div>
+      </div>
+      <div>
+        <div class="label">Fleet Space</div>
+        <a id="fleet" class="slab fleet" href="#" target="_blank" rel="noopener">Record data and create dataset ↗</a>
+      </div>
+    </div>
+    <div class="rule rule-bottom"></div>
+    </div>
+  </div>
+
+  <!-- ═════════════════════════════ Episodes ═════════════════════════════ -->
+  <div class="page" id="page-episodes">
+    <div class="label in" style="margin-top:26px">Tasks <span id="task-count"></span></div>
+    <select id="task"></select>
+    <p id="ep-header" class="msg in"></p>
+    <div class="tablebar"><input id="filter" type="text" placeholder="Filter..."></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th><input type="checkbox" id="selall" title="Select all"></th>
+          <th>Episode</th><th class="num">Duration</th><th class="num">Frames</th><th class="num">IMU samples</th><th>Status</th>
+        </tr></thead>
+        <tbody id="eps"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:16px">
+      <button id="ep-replay" class="sm primary">▶ Replay</button>
+      <button id="ep-check" class="sm">Check</button>
+      <button id="ep-dl" class="sm">Download</button>
+      <button id="ep-del" class="sm stop">Delete</button>
+    </div>
+    <div id="ep-msg" class="msg"></div>
+    <div id="ep-checkcard"></div>
+    <div id="replay" style="display:none;margin-top:16px">
+      <div class="label">Replay <span id="replay-title" class="note"></span></div>
+      <video id="replay-video" controls preload="metadata"></video>
+      <div class="row" style="margin-top:10px"><button id="replay-stop" class="sm">Close replay</button></div>
+    </div>
+    <div class="rule" style="margin-top:80px"></div>
+    <button id="ep-wipe" class="lg black">🗑 Delete all Casquette data</button>
+  </div>
+
+  <!-- ═════════════════════════════ Network ══════════════════════════════ -->
+  <div class="page" id="page-network">
+    <div class="narrow">
+      <div class="label" style="margin-top:26px">Device</div>
+      <div class="card">
+        <div class="kv"><b>Name</b><span id="nw-name">—</span></div>
+        <div class="kv"><b>IP address</b><span id="nw-ip">—</span></div>
+        <div class="kv"><b>Network</b><span id="nw-net">—</span></div>
+        <div class="kv"><b>WiFi signal</b><span id="nw-wifi">—</span></div>
+      </div>
+      <div class="rule" style="margin:40px 0"></div>
+      <div class="label">Change WiFi network</div>
+      <!-- grabette's WiFi setup page (/api/wifi/setup), inline. -->
+      <div class="wifi">
+        <h3>Casquette — WiFi Setup</h3>
+        <div id="wifi-msg" class="status"></div>
+        <ul id="nets" class="nets"></ul>
+        <div id="joinbox" class="form" style="display:none">
+          <label>Password for: <strong id="join-ssid"></strong></label>
+          <div class="pw-row">
+            <input id="wifi-pw" type="password" placeholder="WiFi password" autocomplete="off">
+            <button id="pw-toggle" class="toggle" type="button">Show</button>
+          </div>
+          <button id="join">Connect</button>
+          <button id="join-cancel" class="secondary" style="margin-left:8px">Cancel</button>
+          <p class="hint">The Casquette leaves this network: reopen the dashboard from the new one
+            (<span class="mono" id="nw-host">casquette.local</span>:8000). If the connection fails, it goes back to the previous network.</p>
+        </div>
+        <button id="scan" style="margin-top:8px">Refresh networks</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const dash = (v, suffix = "") => v === null || v === undefined ? "—" : v + suffix;
+
+function setText(id, text, cls = "") { const el = $(id); el.textContent = text; el.className = cls; }
+// Keeps the element's own classes (msg, status, in…): only "err" is toggled.
+function msg(id, text, isErr = false) { const el = $(id); el.textContent = text || ""; el.classList.toggle("err", !!isErr); }
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  let body = null;
+  try { body = await r.json(); } catch (e) { /* empty or non-JSON body */ }
+  if (!r.ok) throw new Error((body && (body.detail || body.error || body.message)) || `${r.status} ${r.statusText}`);
+  return body;
+}
+
+function fmtDuration(s) {
+  s = Number(s) || 0;
+  const m = Math.floor(s / 60);
+  return m ? `${m}m ${(s % 60).toFixed(0).padStart(2, "0")}s` : `${s.toFixed(1)}s`;
+}
+
+// Episode ids are UTC timestamps (YYYYMMDD_HHMMSS): show them in local time.
+function fmtEpisode(id) {
+  const m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$/.exec(id);
+  if (!m) return id;
+  const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  return d.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit",
+                                       hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+// ── Tabs (hash routing) ─────────────────────────────────────────────────
+const PAGES = ["overview", "episodes", "network"];
+let page = null;
+function route() {
+  const want = location.hash.slice(1);
+  page = PAGES.includes(want) ? want : "overview";
+  for (const p of PAGES) $("page-" + p).classList.toggle("on", p === page);
+  for (const a of document.querySelectorAll("nav a")) a.classList.toggle("on", a.dataset.page === page);
+  if (page === "overview") { pollStatus(); pollInfo(); pollHf(); refreshImage(); }
+  if (page === "episodes") loadTasks();
+  if (page === "network") { pollInfo(); if (!$("nets").children.length) scan(); }
+  if (page !== "episodes") closeReplay();
+}
+window.addEventListener("hashchange", route);
+
+// A hidden tab polls nothing: the page costs the Pi nothing while no one looks.
+function every(ms, pages, fn) {
+  setInterval(() => { if (!document.hidden && pages.includes(page)) fn(); }, ms);
+}
+
+// ── Power off ───────────────────────────────────────────────────────────
+$("poweroff").onclick = async () => {
+  if (!confirm("Power off the Casquette?")) return;
+  $("poweroff").disabled = true;
+  try {
+    await api("/api/system/shutdown", { method: "POST" });
+    msg("titlemsg", "Powering off… Wait for the green LED to stop blinking before unplugging.");
+  } catch (e) {
+    msg("titlemsg", e.message, true);
+    $("poweroff").disabled = false;
+  }
+};
+
+// ── Overview: status ────────────────────────────────────────────────────
+let lastImuAt = 0;
+const accHist = [];
+
+// grabette's chip marks (_DIAG_MARKS / _CAM_STATES).
+const MARKS = { ok: ["#10b981", "✓"], fail: ["#ef4444", "✗"], unknown: ["#94a3b8", "?"] };
+function chip(label, level, tip) {
+  const [color, mark] = MARKS[level];
+  return `<span class="chip" title="${esc(tip)}" style="border-color:${color}55">`
+    + `<span class="mk" style="color:${color}">${mark}</span><span class="lb">${esc(label)}</span>`
+    + (level === "fail" ? "<strong>Not working</strong>" : "") + "</span>";
+}
+function pill(text, color, cls = "") {
+  return `<span class="pill ${cls}" style="background:${color}">${esc(text)}</span>`;
+}
+function showFaults(faults) {
+  $("fault").style.display = faults.length ? "" : "none";
+  $("fault").innerHTML = faults.length
+    ? `<div class="callout-t"><span class="ic">⛔</span>${faults.length} problem${faults.length > 1 ? "s" : ""} to fix before recording</div>`
+      + "<ul>" + faults.map(f => `<li><span class="mk">✗</span><span>${esc(f)}</span></li>`).join("") + "</ul>"
+    : "";
+}
+
+async function pollStatus() {
+  let st;
+  try {
+    st = await api("/api/daemon/status");
+  } catch (e) {
+    // Like grabette when its API is down: no verdict, every part unknown.
+    $("checks").innerHTML = chip("Camera", "unknown", "Cannot reach the Casquette")
+      + chip("IMU", "unknown", "Cannot reach the Casquette")
+      + `<div class="notes">Could not reach the Casquette (${esc(e.message)}).</div>`;
+    showFaults([]);
+    return;
+  }
+  const running = st.state === "running";
+  const sensor = st.sensor || {};
+  const imu = sensor.imu;
+  const cap = sensor.capture || {};
+  const imuOk = !!imu;
+  if (imuOk) lastImuAt = Date.now();
+
+  // The backend's faults (" / "-joined, the text the fleet shows); a service
+  // that is not running has none to give, but cannot record either.
+  const faults = !running ? [`Casquette service ${st.state}` + (st.error ? `: ${st.error}` : "")]
+    : cap.is_capturing ? [] : (st.hardware_error || "").split(" / ").filter(Boolean);
+  const about = re => faults.filter(f => re.test(f));
+  const camFaults = about(/camera/i), imuFaults = about(/\bIMU\b/);
+  const part = (label, live, own, liveText) => !running ? chip(label, "unknown", "Casquette service not running")
+    : own.length || !live ? chip(label, "fail", [...own, ...(live ? [] : [liveText])].join(" · "))
+    : chip(label, "ok", "OK");
+
+  const verdict = cap.is_capturing ? pill(`● Recording ${fmtDuration(cap.duration_seconds)}`, "#ef4444", "rec")
+    : faults.length ? pill("Cannot record", "#ef4444")
+    : pill("Ready to record", "#10b981");
+  $("checks").innerHTML = verdict
+    + part("Camera", camOk, camFaults, "no image")
+    + part("IMU", imuOk, imuFaults, "no samples");
+  showFaults(faults);
+
+  if (imu) {
+    const f = v => (v >= 0 ? " " : "") + v.toFixed(2);
+    setText("accel", imu.accel.map(f).join("  "), "mono");
+    setText("gyro", imu.gyro.map(f).join("  "), "mono");
+    accHist.push(Math.hypot(...imu.accel));
+    if (accHist.length > 60) accHist.shift();
+    drawImu();
+  } else {
+    setText("accel", "—", "mono"); setText("gyro", "—", "mono");
+  }
+}
+
+function drawImu() {
+  const c = $("imuplot");
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w) c.width = w;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  if (accHist.length < 2) return;
+  const lo = Math.min(...accHist) - 0.2, hi = Math.max(...accHist) + 0.2;
+  ctx.strokeStyle = "#f97316"; ctx.lineWidth = 1.5; ctx.beginPath();
+  accHist.forEach((v, i) => {
+    const x = i / 59 * w, y = h - (v - lo) / (hi - lo) * h;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = "#94a3b8"; ctx.font = '10px "Grabette Sans", system-ui'; ctx.fillText("|accel| — last minute", 2, 10);
+}
+
+// ── Overview: camera ────────────────────────────────────────────────────
+let camOk = true;
+function refreshImage() {
+  const img = $("cam");
+  const next = new Image();
+  next.onload = () => { img.src = next.src; img.style.opacity = 1; camOk = true; $("camage").textContent = "(live)"; };
+  // Dim the stale image on failure: a frozen frame must never look live.
+  next.onerror = () => { img.style.opacity = 0.25; camOk = false; $("camage").textContent = "(no image)"; };
+  next.src = "/api/camera/snapshot?t=" + Date.now();
+}
+
+// ── Overview + Network: device info ─────────────────────────────────────
+let diskFreeGb = null, diskMinGb = 2;
+function pollInfo() {
+  // Two independent calls: the WiFi one shells out to nmcli and can be slow,
+  // it must not hold the rest of the cards back.
+  api("/api/system/info").then(showSystemInfo, () => {});
+  api("/api/wifi/status").then(showWifi, () => {});
+}
+
+function showWifi(wifi) {
+  const sig = wifi.signal_dbm;
+  const sigCls = sig === null ? "" : sig <= -75 ? "badtxt" : sig <= -67 ? "warntxt" : "";
+  for (const p of ["ov", "nw"]) {
+    if (wifi.ip) setText(p + "-ip", wifi.ip);
+    setText(p + "-net", wifi.ssid || "—");
+  }
+  setText("nw-wifi", dash(sig, " dBm"), sigCls);
+}
+
+function showSystemInfo(info) {
+  diskFreeGb = info.disk_free_gb ?? null;
+  diskMinGb = info.disk_min_free_gb ?? diskMinGb;
+  for (const p of ["ov", "nw"]) {
+    setText(p + "-name", dash(info.device_name || info.hostname));
+    if ($(p + "-ip").textContent === "—") setText(p + "-ip", dash(info.ip));
+  }
+  setText("ov-id", dash(info.device_id), "mono");
+  $("nw-host").textContent = (info.hostname || "casquette") + ".local";
+
+  showHealth(info);
+  if (info.relay_url) $("fleet").href = info.relay_url;
+}
+
+// Health card — mirrors grabette's (_ov_health_card / _ov_battery): battery
+// green when charging or > 40 %, orange above BATT_WARN, red below; storage
+// orange when low, red with a red card border when full — below the device's
+// min_free_disk_gb, where it refuses to record (orange from twice that).
+const BATT_WARN = 25;
+function showHealth(info) {
+  const pct = info.battery_pct, charging = info.battery_charging;
+  if (pct == null) setText("ov-batt", "—");
+  else setText("ov-batt", charging ? `⚡ ${pct} %` : `${pct} %`,
+               charging || pct > 40 ? "good" : pct > BATT_WARN ? "warntxt" : "badtxt");
+  const t = info.cpu_temp_c;
+  setText("ov-temp", dash(t, " °C"), t == null ? "" : t >= 80 ? "badtxt" : t >= 70 ? "warntxt" : "");
+  const total = info.disk_total_gb, free = info.disk_free_gb, min = info.disk_min_free_gb ?? diskMinGb;
+  const low = info.disk_low_gb ?? 2 * min;
+  $("ov-disk-label").textContent = total ? `Space left (card: ${total} GB)` : "Space left";
+  const full = free != null && free < min;
+  if (free == null) setText("ov-disk", "—");
+  else setText("ov-disk", full ? `⚠ ${free.toFixed(1)} GB · full` : `${free.toFixed(1)} GB`,
+               full ? "badtxt" : free < low ? "warntxt" : "");
+  $("ov-disk").title = full ? `Recording needs ${min} GB free. Upload and delete episodes to free space.` : "";
+  $("ov-health").style.border = full ? "2px solid var(--bad)" : "";
+}
+
+// ── Overview: Hugging Face account ──────────────────────────────────────
+function showHf(s) {
+  $("hf-in").style.display = s.is_logged_in ? "flex" : "none";
+  $("hf-out").style.display = s.is_logged_in ? "none" : "";
+  $("hf-user").textContent = s.username || (s.offline ? "(offline — can't check)" : "—");
+  $("hf-logout").disabled = !!s.from_env;
+  $("hf-logout").title = s.from_env ? "The token comes from the HF_TOKEN environment variable" : "";
+}
+async function pollHf() {
+  try { showHf(await api("/api/hf-auth/status")); } catch (e) { msg("hf-msg", e.message, true); }
+}
+
+// OAuth: HF → fleet Space relay → back to this Casquette's callback, in a
+// popup. The page polls the login session until the popup has done its job.
+let oauthPoll = null;
+$("hf-oauth").onclick = async () => {
+  // Open the popup now, inside the click: opened after an await, browsers block it.
+  const popup = window.open("", "hf-login", "width=600,height=750");
+  const btn = $("hf-oauth");
+  btn.disabled = true; msg("hf-msg", "");
+  try {
+    btn.textContent = "Waking the fleet…";
+    // HF sends the callback through the fleet Space: wake it first, or a
+    // sleeping Space drops the login.
+    await api("/api/hf-auth/oauth/warm-relay").catch(() => {});
+    const r = await api("/api/hf-auth/oauth/start");
+    if (popup && !popup.closed) popup.location = r.auth_url;
+    else window.open(r.auth_url, "hf-login", "width=600,height=750");
+    btn.textContent = "Finish signing in in the popup…";
+    clearInterval(oauthPoll);
+    oauthPoll = setInterval(async () => {
+      let st;
+      try { st = await api(`/api/hf-auth/oauth/status/${encodeURIComponent(r.session_id)}`); }
+      catch (e) { return; }
+      if (st.status === "pending") return;
+      clearInterval(oauthPoll); resetOauthButton();
+      if (st.status === "authorized") { try { popup && popup.close(); } catch (e) {} pollHf(); }
+      else msg("hf-msg", st.message || "Sign-in failed.", true);
+    }, 1500);
+  } catch (e) {
+    try { popup && popup.close(); } catch (e2) {}
+    msg("hf-msg", e.message, true);
+    resetOauthButton();
+  }
+};
+function resetOauthButton() {
+  $("hf-oauth").disabled = false;
+  $("hf-oauth").textContent = "One-click login (OAuth)";
+}
+$("hf-token-toggle").onclick = e => {
+  e.preventDefault();
+  const box = $("hf-token-box");
+  box.style.display = box.style.display === "none" ? "" : "none";
+};
+$("hf-save").onclick = async () => {
+  const token = $("hf-token").value.trim();
+  if (!token) return;
+  $("hf-save").disabled = true; msg("hf-msg", "Checking the token…");
+  try {
+    showHf(await api("/api/hf-auth/save-token", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                    body: JSON.stringify({ token }) }));
+    $("hf-token").value = ""; msg("hf-msg", "");
+  } catch (e) { msg("hf-msg", e.message, true); }
+  $("hf-save").disabled = false;
+};
+$("hf-token").addEventListener("keydown", e => { if (e.key === "Enter") $("hf-save").click(); });
+$("hf-logout").onclick = async () => {
+  if (!confirm("Sign out of Hugging Face? The Casquette leaves the fleet until you sign in again.")) return;
+  try { showHf(await api("/api/hf-auth/token", { method: "DELETE" })); msg("hf-msg", ""); }
+  catch (e) { msg("hf-msg", e.message, true); }
+};
+
+// ── Episodes ────────────────────────────────────────────────────────────
+const TASK_KEY = "casquette_selected_task";
+const MIN_SECONDS = 2.0;
+let tasks = [];
+const selected = new Set();
+
+function store(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* private mode */ } }
+function recall(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+function episodeStatus(ep) {
+  if (ep.saving) return ["⏳ saving video", "dimtxt"];
+  if (!ep.camera_ok || !ep.has_video && !ep.saving || ep.frame_count === 0) return ["✗ camera", "badtxt"];
+  if (ep.missing.some(f => f.startsWith("metadata.json"))) return ["✗ metadata", "badtxt"];
+  if (!ep.has_imu || ep.imu_sample_count === 0) return ["✗ IMU", "badtxt"];
+  if (ep.missing.length) return ["✗ missing " + ep.missing.join(", "), "badtxt"];
+  if (ep.duration_seconds < MIN_SECONDS) return ["⚠ very short", "warntxt"];
+  return ["✓ ok", "good"];
+}
+
+async function loadTasks() {
+  try { tasks = await api("/api/tasks"); }
+  catch (e) { msg("ep-msg", "Could not load the episodes: " + e.message, true); return; }
+  const sel = $("task");
+  const current = sel.value || recall(TASK_KEY);
+  // Named tasks first, Unassigned last; hide Unassigned while it is empty.
+  const shown = tasks.filter(t => t.id !== "unassigned" || t.episode_count)
+                     .sort((a, b) => (a.id === "unassigned") - (b.id === "unassigned"));
+  sel.innerHTML = shown.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${t.episode_count})</option>`).join("")
+                  || '<option value="">No episodes yet</option>';
+  if (shown.some(t => t.id === current)) sel.value = current;
+  $("task-count").textContent = `(${tasks.filter(t => t.id !== "unassigned").length})`;
+  renderEpisodes();
+}
+
+function currentTask() { return tasks.find(t => t.id === $("task").value); }
+
+function visibleEpisodes() {
+  const t = currentTask();
+  if (!t) return [];
+  const q = $("filter").value.trim().toLowerCase();
+  return t.episodes.slice().reverse()   // newest first
+    .filter(ep => !q || ep.episode_id.includes(q) || fmtEpisode(ep.episode_id).toLowerCase().includes(q)
+                  || episodeStatus(ep)[0].toLowerCase().includes(q));
+}
+
+function renderEpisodes() {
+  const t = currentTask();
+  const eps = visibleEpisodes();
+  const all = t ? t.episodes : [];
+  // Drop selections for episodes that are gone.
+  const ids = new Set(all.map(e => e.episode_id));
+  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
+
+  $("ep-header").textContent = t
+    ? `${t.episode_count} episode${t.episode_count === 1 ? "" : "s"} · ${fmtDuration(t.total_duration)} recorded`
+      + (t.description ? ` · ${t.description}` : "")
+    : "";
+  $("eps").innerHTML = eps.length ? eps.map(ep => {
+    const [status, cls] = episodeStatus(ep);
+    const on = selected.has(ep.episode_id);
+    return `<tr data-id="${esc(ep.episode_id)}" class="${on ? "sel" : ""}">
+      <td><input type="checkbox" ${on ? "checked" : ""}></td>
+      <td title="${esc(ep.episode_id)}">${esc(fmtEpisode(ep.episode_id))}</td>
+      <td class="num">${fmtDuration(ep.duration_seconds)}</td>
+      <td class="num">${ep.frame_count}</td>
+      <td class="num">${ep.imu_sample_count}</td>
+      <td class="${cls}">${esc(status)}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">${t ? "No episode matches." : "No episodes on this Casquette yet."}</td></tr>`;
+  $("selall").checked = eps.length > 0 && eps.every(e => selected.has(e.episode_id));
+}
+
+$("eps").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-id]");
+  if (!tr) return;
+  const id = tr.dataset.id;
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  renderEpisodes();
+});
+$("selall").onchange = () => {
+  for (const ep of visibleEpisodes()) $("selall").checked ? selected.add(ep.episode_id) : selected.delete(ep.episode_id);
+  renderEpisodes();
+};
+$("task").onchange = () => { store(TASK_KEY, $("task").value); selected.clear(); $("ep-checkcard").innerHTML = ""; renderEpisodes(); };
+$("filter").oninput = renderEpisodes;
+
+function picked(single) {
+  const ids = [...selected];
+  if (!ids.length) { msg("ep-msg", "Select an episode first (click its row).", true); return null; }
+  if (single && ids.length > 1) { msg("ep-msg", "Select a single episode for this.", true); return null; }
+  msg("ep-msg", "");
+  return ids;
+}
+
+$("ep-replay").onclick = () => {
+  const ids = picked(true); if (!ids) return;
+  const ep = currentTask().episodes.find(e => e.episode_id === ids[0]);
+  if (!ep.has_video) { msg("ep-msg", ep.saving ? "The video is still being saved, try again in a few seconds." : "This episode has no video.", true); return; }
+  $("replay-title").textContent = fmtEpisode(ids[0]);
+  $("replay-video").src = `/api/episodes/${encodeURIComponent(ids[0])}/video`;
+  $("replay").style.display = "";
+  $("replay-video").play().catch(() => {});
+  $("replay").scrollIntoView({ behavior: "smooth", block: "nearest" });
+};
+function closeReplay() {
+  const v = $("replay-video");
+  v.pause(); v.removeAttribute("src"); v.load();   // releases the connection to the Pi
+  $("replay").style.display = "none";
+}
+$("replay-stop").onclick = closeReplay;
+
+const FILE_LABELS = {
+  "raw_video.mp4": "Video", "imu_data.json": "IMU data",
+  "frame_timestamps.json": "Frame timestamps", "metadata.json": "Metadata",
+};
+$("ep-check").onclick = async () => {
+  const ids = picked(true); if (!ids) return;
+  try {
+    const c = await api(`/api/episodes/${encodeURIComponent(ids[0])}/check`);
+    const verdict = c.saving ? ['<span class="dimtxt">⏳ The video is still being saved.</span>']
+      : c.complete ? ['<span class="good">✓ This episode is complete.</span>']
+      : ['<span class="badtxt">✗ This episode is incomplete and can\'t be used in a dataset.</span>'];
+    const rows = Object.entries(FILE_LABELS).map(([f, label]) => {
+      const missing = c.missing.some(m => m.startsWith(f));
+      return `<li>${missing ? '<span class="badtxt">✗</span>' : '<span class="good">✓</span>'} ${label} <span class="dimtxt mono">${f}</span></li>`;
+    });
+    if (!c.camera_ok) rows.push('<li><span class="badtxt">✗</span> The camera reported a failure during this recording.</li>');
+    $("ep-checkcard").innerHTML = `<div class="checkcard"><b>${esc(fmtEpisode(ids[0]))}</b> — ${verdict}<ul>${rows.join("")}</ul></div>`;
+  } catch (e) { msg("ep-msg", e.message, true); }
+};
+
+$("ep-dl").onclick = () => {
+  const ids = picked(false); if (!ids) return;
+  // The archive is built on the Pi before the download starts: that takes a while.
+  msg("ep-msg", `Preparing ${ids.length} episode${ids.length > 1 ? "s" : ""}… the download starts when the archive is ready.`);
+  const a = document.createElement("a");
+  a.href = "/api/episodes/download?" + ids.map(id => "episode_ids=" + encodeURIComponent(id)).join("&");
+  a.download = "";
+  document.body.appendChild(a); a.click(); a.remove();
+};
+
+$("ep-del").onclick = async () => {
+  const ids = picked(false); if (!ids) return;
+  if (!confirm(`Delete ${ids.length} episode${ids.length > 1 ? "s" : ""} from this Casquette? This cannot be undone.`)) return;
+  const errors = [];
+  for (const id of ids) {
+    try { await api(`/api/episodes/${encodeURIComponent(id)}`, { method: "DELETE" }); selected.delete(id); }
+    catch (e) { errors.push(`${fmtEpisode(id)}: ${e.message}`); }
+  }
+  closeReplay(); $("ep-checkcard").innerHTML = "";
+  msg("ep-msg", errors.length ? errors.join(" · ") : `Deleted ${ids.length} episode${ids.length > 1 ? "s" : ""}.`, errors.length > 0);
+  loadTasks();
+};
+
+$("ep-wipe").onclick = async () => {
+  if (!confirm("Delete ALL episodes on this Casquette? This cannot be undone.")) return;
+  try {
+    const r = await api("/api/episodes", { method: "DELETE" });
+    selected.clear(); closeReplay(); $("ep-checkcard").innerHTML = "";
+    msg("ep-msg", `Deleted ${r.deleted} episode${r.deleted === 1 ? "" : "s"}.`);
+  } catch (e) { msg("ep-msg", e.message, true); }
+  loadTasks();
+};
+
+// ── Network ─────────────────────────────────────────────────────────────
+let chosenSsid = null;
+
+// Scans when the page opens, like grabette's WiFi setup (same nmcli scan on
+// the Pi, a few seconds, only while someone is on this page).
+async function scan() {
+  $("scan").disabled = true; msg("wifi-msg", "Scanning networks…");
+  $("nets").innerHTML = ""; $("joinbox").style.display = "none"; chosenSsid = null;
+  try {
+    const nets = await api("/api/wifi/scan");
+    $("nets").innerHTML = nets.map(n =>
+      `<li class="net" data-ssid="${esc(n.ssid)}"><span>${esc(n.ssid)}</span><span class="signal">${n.signal}%</span></li>`
+    ).join("");
+    msg("wifi-msg", nets.length ? "Select a network:" : "No other network found.");
+  } catch (e) { msg("wifi-msg", e.message, true); }
+  $("scan").disabled = false;
+}
+$("scan").onclick = scan;
+$("nets").addEventListener("click", e => {
+  const el = e.target.closest(".net"); if (!el) return;
+  chosenSsid = el.dataset.ssid;
+  for (const n of document.querySelectorAll(".net")) n.classList.toggle("sel", n === el);
+  $("join-ssid").textContent = chosenSsid;
+  $("joinbox").style.display = ""; $("wifi-pw").value = ""; $("wifi-pw").focus();
+});
+$("pw-toggle").onclick = () => {
+  const pw = $("wifi-pw"), show = pw.type === "password";
+  pw.type = show ? "text" : "password"; $("pw-toggle").textContent = show ? "Hide" : "Show";
+};
+$("join-cancel").onclick = () => {
+  chosenSsid = null; $("joinbox").style.display = "none";
+  for (const n of document.querySelectorAll(".net")) n.classList.remove("sel");
+};
+$("wifi-pw").addEventListener("keydown", e => { if (e.key === "Enter") $("join").click(); });
+$("join").onclick = async () => {
+  if (!chosenSsid) return;
+  if (!confirm(`Move the Casquette to "${chosenSsid}"? This page will lose it if your computer is not on that network.`)) return;
+  $("join").disabled = true;
+  try {
+    await api("/api/wifi/connect", { method: "POST", headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ ssid: chosenSsid, password: $("wifi-pw").value }) });
+    msg("wifi-msg", `Connecting to ${chosenSsid}…`);
+    // Poll the outcome. If the Casquette moved away the requests start failing:
+    // that is success as far as this page can tell.
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      let res;
+      try { res = await api("/api/wifi/connect-result"); }
+      catch (e) { msg("wifi-msg", `The Casquette left this network. Reopen the dashboard from "${chosenSsid}".`); break; }
+      if (res.status === "ok") { msg("wifi-msg", res.message.replace(/^OK:\s*/, "") + "."); pollInfo(); break; }
+      if (res.status === "error") { msg("wifi-msg", res.message.replace(/^ERROR:\s*/, ""), true); break; }
+    }
+  } catch (e) { msg("wifi-msg", e.message, true); }
+  $("join").disabled = false;
+};
+
+// ── Start ───────────────────────────────────────────────────────────────
+route();
+every(1000, ["overview"], pollStatus);
+every(500, ["overview"], refreshImage);
+every(10000, ["overview", "network"], pollInfo);
+every(60000, ["overview"], pollHf);
+// Slow beat: nothing on the page records, so the only changes to catch come
+// from the fleet. Skipped while a replay plays so the table doesn't jump.
+every(10000, ["episodes"], () => { if ($("replay").style.display === "none") loadTasks(); });
+</script>
+</body>
+</html>

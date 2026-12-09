@@ -56,6 +56,7 @@ class MockBackend(Backend):
     async def start_capture(self, session_dir: Path) -> None:
         if self._capturing:
             raise RuntimeError("Already capturing")
+        self._refuse_if_disk_full()
         self._capturing = True
         self._capture_start = time.time()
         self._capture_session_dir = session_dir
@@ -166,6 +167,9 @@ class MockBackend(Backend):
         write_imu_json(accel_samples, gyro_samples, FPS, session_dir / "imu_data.json")
 
         (session_dir / "raw_video.mp4").write_bytes(b"MOCK_VIDEO")
+        # Same per-frame timestamps file the RPi backend writes (ms from start).
+        (session_dir / "frame_timestamps.json").write_text(json.dumps(
+            [i * 1000.0 / FPS for i in range(status.frame_count)]))
 
         meta = {
             "duration_seconds": status.duration_seconds,

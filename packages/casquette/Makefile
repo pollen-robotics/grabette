@@ -1,4 +1,4 @@
-.PHONY: install-rpi enable-i2c install-systemd ensure-ble-only check help
+.PHONY: install-rpi enable-i2c install-systemd install-poweroff ensure-ble-only check help
 
 # This package is a uv workspace member; the environment uv actually uses
 # lives at the workspace ROOT, not here. All venv ops target that root.
@@ -13,6 +13,7 @@ help:
 	@echo "  install-rpi       One-shot bring-up: apt deps + I2C enable + venv + sync + verify"
 	@echo "  enable-i2c        Enable hardware I2C bus 1 (GPIO 2/3) via raspi-config nonint"
 	@echo "  install-systemd   Install + enable casquette.service and casquette-bluetooth.service"
+	@echo "  install-poweroff  Allow the service user to power off the Pi from the dashboard"
 	@echo "  ensure-ble-only   Force BlueZ into BLE-only mode (ControllerMode = le)"
 	@echo "  check             Run scripts/check_hardware.py against current install"
 	@echo ""
@@ -75,12 +76,38 @@ install-systemd: ensure-ble-only
 	  | sudo tee /etc/systemd/system/casquette.service >/dev/null
 	sed -e 's#/home/rasp/Project/Repo/casquette#$(WORKSPACE_ROOT)#g' -e 's#^User=rasp$$#User=$(SERVICE_USER)#' systemd/casquette-bluetooth.service \
 	  | sudo tee /etc/systemd/system/casquette-bluetooth.service >/dev/null
+	@# Per-device config read by the unit (EnvironmentFile=-/etc/casquette/env).
+	@# Seeded with commented examples only when missing: never overwrites edits.
+	@if [ ! -f /etc/casquette/env ]; then \
+		sudo mkdir -p /etc/casquette; \
+		printf '%s\n' \
+		  '# /etc/casquette/env - per-device config, read by casquette.service.' \
+		  '# Uncomment and edit, then: sudo systemctl restart casquette' \
+		  '#CASQUETTE_RELAY_URL=https://pollen-robotics-grabette-fleet.hf.space' \
+		  '#CASQUETTE_DEVICE_NAME=casquette-1' \
+		  '#HF_OAUTH_CLIENT_ID=' \
+		  | sudo tee /etc/casquette/env >/dev/null; \
+		echo "Created /etc/casquette/env (all settings commented out)"; \
+	fi
 	sudo systemctl daemon-reload
 	sudo systemctl enable --now casquette
 	sudo systemctl enable --now casquette-bluetooth
 	@echo "Logs:"
 	@echo "  journalctl -u casquette -f"
 	@echo "  journalctl -u casquette-bluetooth -f"
+
+# Lets the dashboard's Power off button shut the Pi down: exactly
+# `systemctl poweroff`, nothing else, without a password. Same as grabette's.
+install-poweroff:
+	@tmp=$$(mktemp); \
+	echo '$(SERVICE_USER) ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff' > $$tmp; \
+	if sudo visudo -cf $$tmp; then \
+		sudo install -m 0440 -o root -g root $$tmp /etc/sudoers.d/casquette-poweroff; \
+		echo "Installed /etc/sudoers.d/casquette-poweroff"; \
+	else \
+		echo "sudoers syntax check failed, aborting"; rm -f $$tmp; exit 1; \
+	fi; \
+	rm -f $$tmp
 
 check:
 	@if [ ! -x $(WORKSPACE_ROOT)/.venv/bin/python ]; then \
