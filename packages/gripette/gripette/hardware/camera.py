@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 # is not delivering at all.
 CAPTURE_TIMEOUT_S = 5.0
 
+# OV5647 full-sensor 2x2-binned mode, used by the video pipeline (see start()).
+VIDEO_SENSOR_MODE = (1296, 972)
+
 
 class CameraError(RuntimeError):
     """Camera produced no frame — stack wedged, or hardware/driver absent."""
@@ -55,6 +58,7 @@ class CameraCapture:
             )
             return
         try:
+            from libcamera import ColorSpace
             from picamera2 import Picamera2
         except ImportError as e:
             raise CameraError(
@@ -73,8 +77,18 @@ class CameraCapture:
             if self.framerate:
                 dur_us = int(1_000_000 / self.framerate)
                 controls["FrameDurationLimits"] = (dur_us, dur_us)
+            # Force the full-sensor 2x2-binned mode (the one grabette records
+            # training data in, and the 1296x972 calibration): asked only for
+            # the 648x486 output, libcamera picks the smaller 640x480 mode,
+            # which crops the sensor (1.2% narrower, bottom rows cut) and is
+            # then upscaled. Measured: same 30 fps, same CPU. The USB webcam
+            # mode (GripetteOS gripette-uvc.service) forces the same mode.
             config = self._picam2.create_video_configuration(
                 main={"size": self.resolution, "format": "RGB888"},
+                sensor={"output_size": VIDEO_SENSOR_MODE, "bit_depth": 10},
+                # sYCC as the USB webcam mode (picamera2 defaults SD sizes to
+                # SMPTE170M).
+                colour_space=ColorSpace.Sycc(),
                 controls=controls,
             )
         else:
@@ -149,8 +163,11 @@ def _encode_jpeg(array, quality: int) -> bytes:
     # Use simplejpeg if available (faster, installed with picamera2), else PIL
     try:
         import simplejpeg
-        # picamera2 RGB888 format is actually BGR from the ISP
-        return simplejpeg.encode_jpeg(array, quality=quality, colorspace="BGR")
+        # picamera2 RGB888 format is actually BGR from the ISP.
+        # 4:2:0 chroma, as the USB webcam mode (and grabette's H.264 training
+        # recordings); simplejpeg defaults to 4:4:4.
+        return simplejpeg.encode_jpeg(array, quality=quality, colorspace="BGR",
+                                      colorsubsampling="420")
     except ImportError:
         from PIL import Image
         # PIL expects RGB, so swap channels
