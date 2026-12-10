@@ -126,10 +126,10 @@ def test_registry_basics():
 @pytest.mark.parametrize("hand,side", HANDS)
 @pytest.mark.parametrize("variant", ["", "_viewer"])
 def test_dcam_frames_are_at_the_measured_depth(hand, side, variant):
-    """2026-12-07 (#42 D1): the dcam eyes were moved 13.240 mm back along their
-    own optical axis (grabette-policy dcam_depth.py), once: each eye frame
+    """#42 D1, corrected 2026-12-10: the dcam eyes were moved 4.790 mm back along
+    their own optical axis (grabette-policy dcam_depth.py), once: each eye frame
     carries exactly one `dcam_depth.py:` marker, in the URDF and the MJCF, and
-    sits 13.240 mm behind its 2026-12-03 CAD position along the grip's -y (the
+    sits 4.790 mm behind its 2026-12-03 CAD position along the grip's -y (the
     eyes look along the grip's +y). A raw Onshape re-export fails here."""
     d = URDF / f"grabette_{hand}{variant}"
     files = [d / "robot.urdf"] + ([d / "robot.xml"] if not variant else [])
@@ -138,4 +138,4 @@ def test_dcam_frames_are_at_the_measured_depth(hand, side, variant):
     _, joints, _ = _urdf(d / "robot.urdf")
     for base in ("dcam_left", "dcam_right"):
         y = float(joints[names.frame_joint(side, base)].find("origin").get("xyz").split()[1])
-        assert y == pytest.approx(-0.0238721 - 0.013240, abs=1e-9)
+        assert y == pytest.approx(-0.0238721 - 0.004790, abs=1e-9)
