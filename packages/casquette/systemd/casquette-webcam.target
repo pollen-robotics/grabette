@@ -1,0 +1,10 @@
+# Casquette webcam mode: the PC on the Pi's "USB" data port sees a UVC webcam.
+# Exclusive with casquette.service (both need the camera); switch with
+# `casquette-mode`. Never enabled: a reboot always comes back in normal mode.
+# Every unit of this mode carries Conflicts=casquette.service itself, so
+# starting casquette.service tears the whole mode down, gadget included.
+[Unit]
+Description=Casquette - USB webcam mode
+Wants=casquette-usb-gadget.service casquette-uvc.service
+Conflicts=casquette.service
+After=casquette.service

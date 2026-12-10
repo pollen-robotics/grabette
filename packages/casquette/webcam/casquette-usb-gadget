@@ -1,0 +1,110 @@
+#!/bin/sh
+# casquette-usb-gadget up|down
+#
+# USB gadget for the casquette's webcam mode: once bound, the PC on the Pi
+# Zero's "USB" data port sees a UVC webcam, MJPEG 1296x972 or 648x486, fed
+# by uvc-gadget (casquette-uvc.service) from the CSI camera through
+# libcamera. Both sizes come from the full-sensor 1296x972 mode (the one
+# casquette records in), the half size scaled down. MJPEG only: the PC gets
+# compressed frames, an uncompressed format would not fit USB 2 at 1296x972.
+#
+# Needs dwc2 in peripheral mode (config.txt: dtoverlay=dwc2,dr_mode=peripheral,
+# `make install-webcam` adds it).
+#
+#   up    build the gadget in configfs (first call only) and bind it to the UDC
+#   down  unbind it from the UDC (the PC sees it unplugged); the configfs tree
+#         stays, so the next 'up' is a bare rebind
+#
+# Run as root (configfs). Called by casquette-usb-gadget.service.
+# Same structure as GripetteOS's gripette-usb-gadget, without its serial port.
+set -eu
+
+G=/sys/kernel/config/usb_gadget/casquette
+# Frame intervals are in 100 ns units: 333333 = 30 fps, 666666 = 15 fps.
+INTERVALS="333333 666666"
+
+# frame <format dir> <width> <height>: one MJPEG frame descriptor. The buffer
+# bound is the uncompressed YUYV size, which any JPEG of that size stays under.
+frame() {
+    d="$1/${2}x${3}"
+    mkdir -p "$d"
+    echo "$2" > "$d/wWidth"
+    echo "$3" > "$d/wHeight"
+    echo $(($2 * $3 * 2)) > "$d/dwMaxVideoFrameBufferSize"
+    # shellcheck disable=SC2086  # split on purpose: one interval per line
+    printf '%s\n' $INTERVALS > "$d/dwFrameInterval"
+}
+
+# link <absolute target> <link path>: configfs resolves a symlink target from
+# the caller's cwd, not from the link's directory, so targets are absolute.
+# Skips an existing link, so create() can resume after a partial failure.
+link() {
+    [ -L "$2" ] || ln -s "$1" "$2"
+}
+
+create() {
+    modprobe libcomposite
+    mkdir -p "$G"
+    cd "$G"
+
+    # Linux Foundation "Webcam gadget" ids.
+    echo 0x1d6b > idVendor
+    echo 0x0102 > idProduct
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    # Miscellaneous class + IAD, as UVC's interface association needs.
+    echo 0xEF > bDeviceClass
+    echo 0x02 > bDeviceSubClass
+    echo 0x01 > bDeviceProtocol
+
+    mkdir -p strings/0x409
+    # Pi serial (NUL-terminated devicetree string) -> stable /dev/v4l/by-id name.
+    tr -d '\0' < /sys/firmware/devicetree/base/serial-number > strings/0x409/serialnumber
+    echo "Pollen Robotics" > strings/0x409/manufacturer
+    echo "Casquette" > strings/0x409/product
+
+    mkdir -p configs/c.1/strings/0x409
+    echo "UVC" > configs/c.1/strings/0x409/configuration
+    # Bus-powered: the PC's port feeds the Pi (or charges the PiSugar).
+    echo 0x80 > configs/c.1/bmAttributes
+    echo 500 > configs/c.1/MaxPower
+
+    U=functions/uvc.0
+    mkdir -p "$U"
+    frame "$U/streaming/mjpeg/m" 1296 972
+    frame "$U/streaming/mjpeg/m" 648 486
+    mkdir -p "$U/streaming/header/h"
+    link "$G/$U/streaming/mjpeg/m" "$U/streaming/header/h/m"
+    for s in fs hs ss; do link "$G/$U/streaming/header/h" "$U/streaming/class/$s/h"; done
+    mkdir -p "$U/control/header/h"
+    for s in fs ss; do link "$G/$U/control/header/h" "$U/control/class/$s/h"; done
+    # 2048 B per microframe (2 high-bandwidth isochronous transactions), the
+    # value Raspberry Pi's own Pi Zero webcam tutorial uses on dwc2.
+    echo 2048 > "$U/streaming_maxpacket"
+
+    link "$G/$U" configs/c.1/uvc.0
+}
+
+case "${1-}" in
+    up)
+        # The last step of create() is the config's uvc link: until it exists,
+        # (re)run create (all its steps tolerate an earlier partial run).
+        [ -L "$G/configs/c.1/uvc.0" ] || create
+        # Already bound: nothing to do (idempotent across service restarts).
+        [ -n "$(cat "$G/UDC")" ] && exit 0
+        udc="$(ls /sys/class/udc | head -n 1)"
+        if [ -z "$udc" ]; then
+            echo "no UDC: is dtoverlay=dwc2,dr_mode=peripheral in config.txt (then reboot)?" >&2
+            exit 1
+        fi
+        echo "$udc" > "$G/UDC"
+        ;;
+    down)
+        [ -e "$G/UDC" ] && [ -n "$(cat "$G/UDC")" ] && echo "" > "$G/UDC"
+        exit 0
+        ;;
+    *)
+        echo "usage: $0 up|down" >&2
+        exit 2
+        ;;
+esac

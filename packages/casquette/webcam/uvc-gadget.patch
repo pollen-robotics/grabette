@@ -1,0 +1,108 @@
+diff --git a/lib/libcamera-source.cpp b/lib/libcamera-source.cpp
+index f5ea771..f8120b8 100644
+--- a/lib/libcamera-source.cpp
++++ b/lib/libcamera-source.cpp
+@@ -13,6 +13,7 @@
+ #include <memory.h>
+ #include <queue>
+ #include <span>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string>
+ #include <string.h>
+@@ -190,6 +191,25 @@ static int libcamera_source_set_format(struct video_source *s,
+ 	streamConfig.size.height = fmt->height;
+ 	streamConfig.pixelFormat = PixelFormat(chosen_pixelformat);
+ 
++	/*
++	 * Optional sensor mode, UVC_SENSOR_SIZE=<w>x<h> (10-bit). By default
++	 * libcamera picks the smallest mode covering the output, which on some
++	 * sensors crops the field of view (OV5647: 640x480 mode crops vs the
++	 * full-sensor 1296x972 binned mode).
++	 */
++	{
++		const char *ss = getenv("UVC_SENSOR_SIZE");
++		unsigned int sw, sh;
++
++		if (ss && sscanf(ss, "%ux%u", &sw, &sh) == 2) {
++			SensorConfiguration sc;
++			sc.bitDepth = 10;
++			sc.outputSize = Size(sw, sh);
++			src->config->sensorConfig = sc;
++			std::cout << "Sensor mode forced to " << sw << "x" << sh << std::endl;
++		}
++	}
++
+ 	src->config->validate();
+ 
+ #ifdef CONFIG_CAN_ENCODE
+@@ -205,6 +225,12 @@ static int libcamera_source_set_format(struct video_source *s,
+ 		src->encoder->SetOutputReadyCallback(std::bind(&libcamera_source::outputReady, src, _1, _2, _3, _4));
+ 
+ 		streamConfig.pixelFormat = PixelFormat(V4L2_PIX_FMT_YUV420);
++		/*
++		 * The YUV planes go into the JPEG as-is, and JPEG (JFIF) means
++		 * full-range BT.601: ask for exactly that, not the default
++		 * limited-range video colour space.
++		 */
++		streamConfig.colorSpace = ColorSpace::Sycc;
+ 		src->src.type = VIDEO_SOURCE_ENCODED;
+ 
+ 		src->config->validate();
+diff --git a/lib/mjpeg_encoder.cpp b/lib/mjpeg_encoder.cpp
+index 41a13d5..066c1b9 100644
+--- a/lib/mjpeg_encoder.cpp
++++ b/lib/mjpeg_encoder.cpp
+@@ -8,6 +8,7 @@
+ #include <chrono>
+ #include <iostream>
+ #include <pthread.h>
++#include <stdlib.h>
+ 
+ #include <jpeglib.h>
+ 
+@@ -60,7 +61,13 @@ void MjpegEncoder::encodeJPEG(struct jpeg_compress_struct &cinfo, EncodeItem &it
+ 
+ 	jpeg_set_defaults(&cinfo);
+ 	cinfo.raw_data_in = TRUE;
+-	jpeg_set_quality(&cinfo, 50, TRUE);
++	/* UVC_JPEG_QUALITY=<1..100> overrides the default of 50. */
++	static const int quality = [] {
++		const char *q = getenv("UVC_JPEG_QUALITY");
++		int v = q ? atoi(q) : 0;
++		return (v >= 1 && v <= 100) ? v : 50;
++	}();
++	jpeg_set_quality(&cinfo, quality, TRUE);
+ 
+ 	jpeg_mem_len_t jpeg_mem_len = buffer_len;
+ 	jpeg_mem_dest(&cinfo, &encoded_buffer, &jpeg_mem_len);
+diff --git a/lib/uvc.c b/lib/uvc.c
+index 747cd65..b1b97eb 100644
+--- a/lib/uvc.c
++++ b/lib/uvc.c
+@@ -352,6 +352,25 @@ uvc_events_process_data(struct uvc_device *dev,
+ 		/* fps is guaranteed to be non-zero and thus valid. */
+ 		fps = 1.0 / (target->dwFrameInterval / 10000000.0);
+ 		uvc_stream_set_frame_rate(dev->stream, fps);
++
++		/*
++		 * Tell the gadget driver the committed frame interval. The
++		 * kernel spreads each frame over one interval worth of
++		 * isochronous requests (reqs_per_frame = interval / 125us) and
++		 * defaults the interval to 666666 (15 fps): without this, every
++		 * frame takes ~66 ms on the wire whatever the host asked for.
++		 * Older kernels lack VIDIOC_S_PARM here; that is not fatal.
++		 */
++		{
++			struct v4l2_streamparm parm;
++
++			memset(&parm, 0, sizeof parm);
++			parm.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++			parm.parm.output.timeperframe.numerator = target->dwFrameInterval;
++			parm.parm.output.timeperframe.denominator = 10000000;
++			if (ioctl(dev->vdev->fd, VIDIOC_S_PARM, &parm) < 0)
++				printf("gadget VIDIOC_S_PARM failed: %s\n", strerror(errno));
++		}
+ 	}
+ }
+ 

@@ -1,4 +1,4 @@
-.PHONY: install-rpi enable-i2c install-systemd install-poweroff ensure-ble-only check help
+.PHONY: install-rpi enable-i2c install-systemd install-poweroff install-webcam ensure-ble-only check help
 
 # This package is a uv workspace member; the environment uv actually uses
 # lives at the workspace ROOT, not here. All venv ops target that root.
@@ -14,6 +14,7 @@ help:
 	@echo "  enable-i2c        Enable hardware I2C bus 1 (GPIO 2/3) via raspi-config nonint"
 	@echo "  install-systemd   Install + enable casquette.service and casquette-bluetooth.service"
 	@echo "  install-poweroff  Allow the service user to power off the Pi from the dashboard"
+	@echo "  install-webcam    USB webcam mode: uvc-gadget + units + dwc2 overlay (casquette-mode)"
 	@echo "  ensure-ble-only   Force BlueZ into BLE-only mode (ControllerMode = le)"
 	@echo "  check             Run scripts/check_hardware.py against current install"
 	@echo ""
@@ -108,6 +109,58 @@ install-poweroff:
 		echo "sudoers syntax check failed, aborting"; rm -f $$tmp; exit 1; \
 	fi; \
 	rm -f $$tmp
+
+# USB webcam mode (`casquette-mode webcam`, or the dashboard's switch): the Pi
+# becomes a plain UVC webcam on its "USB" data port. Builds uvc-gadget, the
+# UVC userspace, with our patch (webcam/uvc-gadget.patch: 30 fps frame pacing,
+# sensor mode + JPEG quality env overrides, JFIF colour). Same as GripetteOS.
+# The pin is tied to the libcamera ABI apt installs: libcamera >= 0.8 (RPi
+# trixie) needs 84c10c5 or later, <= 0.7 needs 9dd8eb8 or earlier, which the
+# patch does not fit. Hence the apt update: on a device still on 0.7 it
+# upgrades libcamera (picamera2 included) to 0.8.
+# -j1: parallel C++ builds run the Pi Zero 2W out of memory. Takes a while.
+# Reboot once afterwards if it added the dwc2 overlay to config.txt.
+UVC_GADGET_COMMIT := 84c10c5ec828c70fabb40fd24f6699fe5c1037f1
+CONFIG_TXT := /boot/firmware/config.txt
+install-webcam:
+	sudo apt update
+	sudo apt install -y build-essential meson ninja-build pkg-config libcamera-dev libjpeg-dev git
+	@pkg-config --atleast-version=0.8 libcamera \
+	  || { echo "*** libcamera $$(pkg-config --modversion libcamera) < 0.8: run 'sudo apt full-upgrade' first ***"; exit 1; }
+	rm -rf /tmp/uvc-gadget
+	git clone https://gitlab.freedesktop.org/camera/uvc-gadget.git /tmp/uvc-gadget
+	git -C /tmp/uvc-gadget checkout $(UVC_GADGET_COMMIT)
+	git -C /tmp/uvc-gadget apply $(CURDIR)/webcam/uvc-gadget.patch
+	meson setup /tmp/uvc-gadget/build /tmp/uvc-gadget -Dwerror=false
+	ninja -j1 -C /tmp/uvc-gadget/build
+	sudo meson install -C /tmp/uvc-gadget/build
+	sudo ldconfig
+	rm -rf /tmp/uvc-gadget
+	sudo install -m 0755 webcam/casquette-mode webcam/casquette-usb-gadget /usr/local/bin/
+	sudo install -m 0644 systemd/casquette-webcam.target systemd/casquette-usb-gadget.service \
+	  systemd/casquette-uvc.service /etc/systemd/system/
+	sudo systemctl daemon-reload
+	@# Lets the dashboard's switch run exactly `casquette-mode webcam`.
+	@tmp=$$(mktemp); \
+	echo '$(SERVICE_USER) ALL=(root) NOPASSWD: /usr/local/bin/casquette-mode webcam' > $$tmp; \
+	if sudo visudo -cf $$tmp; then \
+		sudo install -m 0440 -o root -g root $$tmp /etc/sudoers.d/casquette-webcam; \
+		echo "Installed /etc/sudoers.d/casquette-webcam"; \
+	else \
+		echo "sudoers syntax check failed, aborting"; rm -f $$tmp; exit 1; \
+	fi; \
+	rm -f $$tmp
+	@# dwc2 in peripheral mode, under [all]: the USB data port becomes a device
+	@# port (it can no longer host a keyboard or a dongle). Match peripheral
+	@# exactly: stock config.txt has a dwc2 host line under [cm5].
+	@if grep -q '^dtoverlay=dwc2,dr_mode=peripheral' $(CONFIG_TXT); then \
+		echo "dwc2 overlay already in $(CONFIG_TXT)"; \
+	else \
+		printf '\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n' | sudo tee -a $(CONFIG_TXT) >/dev/null; \
+		echo ""; \
+		echo "*** REBOOT REQUIRED — dwc2 overlay added to $(CONFIG_TXT). ***"; \
+	fi
+	@echo "Switch: sudo casquette-mode webcam  (back: sudo casquette-mode normal, or reboot)"
 
 check:
 	@if [ ! -x $(WORKSPACE_ROOT)/.venv/bin/python ]; then \
