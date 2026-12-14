@@ -51,8 +51,13 @@ _BATTERY_INTERVAL_S = 30.0
 # one command at a time, so a cancel queued behind the upload it is cancelling
 # would only run once that upload had finished — i.e. never cancel anything. These
 # are dispatched immediately, concurrently with whatever is running. Only put
-# command types here that do no hardware work and return fast.
-_FAST_PATH_TYPES = frozenset({"cancel_dataset", "delete_raw_repos"})
+# command types here that do no hardware work.
+#
+# process_dataset is the one long-running entry: it only polls the conversion
+# Space over HTTP for minutes. In the worker it would hold up every command
+# behind it, so a start_capture sent during a conversion would start minutes
+# late, past its group T0. Beside the worker, the device can record meanwhile.
+_FAST_PATH_TYPES = frozenset({"cancel_dataset", "delete_raw_repos", "process_dataset"})
 _REPORT_ATTEMPTS = 3
 _REPORT_RETRY_S = 5.0
 
@@ -261,9 +266,10 @@ class RelayClient:
         delivers commands promptly; the worker runs them (in order, one at a
         time — the backend can't record two captures at once) as it frees up.
 
-        One exception to that serialization: _FAST_PATH_TYPES (cancels) are run
-        immediately, beside the worker. A cancel queued behind the multi-minute
-        upload it is cancelling would be pointless."""
+        One exception to that serialization: _FAST_PATH_TYPES (cancels, and the
+        conversion polling of process_dataset) are run immediately, beside the
+        worker. A cancel queued behind the multi-minute upload it is cancelling
+        would be pointless, and a conversion must not hold up a start_capture."""
         global _live_session
         timeout = aiohttp.ClientTimeout(total=15)
         async with aiohttp.ClientSession(timeout=timeout) as session:

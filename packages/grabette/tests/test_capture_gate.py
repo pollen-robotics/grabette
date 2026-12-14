@@ -258,3 +258,34 @@ def test_busy_and_error_patterns_are_distinguishable():
     assert bl._BUSY_PULSES != bl._ERROR_PULSES
     assert bl._BUSY_GAP_S >= bl._ERROR_GAP_S
     assert bl._ERROR_GAP_S > bl._ERROR_PULSE_OFF_S * 4
+
+
+def _activity_during(cmd):
+    """The device's activity while the relay runs `cmd` (handler faked)."""
+    seen = []
+
+    async def _fake_dispatch(c):
+        seen.append(main._device_activity())
+        return {"status": "ok"}
+
+    orig = main._dispatch_relay_command
+    main._dispatch_relay_command = _fake_dispatch
+    try:
+        asyncio.run(main._handle_relay_command(cmd))
+    finally:
+        main._dispatch_relay_command = orig
+    return seen
+
+
+def test_a_dataset_builds_conversion_does_not_block_recording():
+    # It only polls the conversion Space: the device can record meanwhile, which
+    # is what frees a rig while the Space converts.
+    assert _activity_during({"id": "p1", "type": "process_dataset",
+                             "args": {"check_only": False}}) == ["idle"]
+
+
+def test_a_trajectory_checks_conversion_still_blocks_recording():
+    # The operator is told recording pauses until the check's verdict.
+    assert _activity_during({"id": "p1", "type": "process_dataset",
+                             "args": {"check_only": True}}) == ["processing"]
+    assert main._device_activity() == "idle"
