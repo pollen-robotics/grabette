@@ -162,10 +162,12 @@ Three behavioural differences worth knowing before recording:
   eyes (upside down, the left eye `r_dcam_left` is the inner one, the one that
   records `dcam_left.mp4`), and their orientation must NOT also gain a 180 deg
   roll. Their depth along the optical axis is measured, not CAD: dcam frames
-  moved 13.240 mm back along the optical axis by hand (2026-12-07, hand-eye of
-  a right Grabette; the left uses the same value, uncalibrated); re-apply with
-  grabette-policy `robots/openarm/openarm_gripette_model/dcam_depth.py` after an
-  Onshape re-export, or move into Onshape.
+  moved 4.790 mm back along the optical axis by hand (2026-12-10 rig
+  calibration of a right and a left Grabette, per-device fisheye intrinsics;
+  the 13.240 mm of 2026-12-07 came from generic intrinsics and was 8.45 mm too
+  deep); re-apply with grabette-policy
+  `robots/openarm/openarm_gripette_model/dcam_depth.py` after an Onshape
+  re-export, or move into Onshape.
 - **Passive stereo, IR-cut, no projector.** It needs a lit, textured workspace
   and degrades first when either runs short. `GRABETTE_ORBBEC_IR_EXPOSURE_US`
   (with `GRABETTE_ORBBEC_IR_GAIN`) pins a shorter IR exposure to reduce motion
