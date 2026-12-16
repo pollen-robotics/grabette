@@ -583,6 +583,85 @@ def test_a_cancel_during_backoff_does_not_wait_it_out(monkeypatch):
     assert len(hf.calls) == 1
 
 
+class _Wedged:
+    """An upload that hangs until released, like the real xet stall: the
+    worker thread sits in upload_folder and nothing can interrupt it."""
+
+    def __init__(self, on_start=lambda: None):
+        self.release = threading.Event()
+        self.started = threading.Event()
+        self.calls = []
+        self._on_start = on_start
+
+    def already_uploaded(self, episodes, repo):
+        return set()
+
+    def upload_episodes(self, batch, repo, private, message=None):
+        self.calls.extend(dest for _, dest in batch)
+        self._on_start()
+        self.started.set()
+        self.release.wait(timeout=10)
+
+
+def test_a_cancel_during_a_wedged_attempt_frees_the_command(monkeypatch, heartbeat):
+    # The bug this guards: a cancel was checked only before an attempt and
+    # during the backoff, never DURING one. An attempt wedged while the
+    # heartbeat stayed fresh (an open dashboard polling whoami did that) held
+    # the command, and the relay's serial worker with it, until a reboot.
+    monkeypatch.setattr(main, "_UPLOAD_STALL_TIMEOUT_S", 3600.0)  # never trips
+    monkeypatch.setattr(main, "_UPLOAD_WATCHDOG_POLL_S", 0.01)
+    hf = _Wedged()
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(main._CommandCancelled):
+            _upload(hf, cancelled=hf.started.is_set)
+        assert time.monotonic() - t0 < 2.0
+        assert hf.calls == ["ep1/left"], "a cancelled attempt must not be retried"
+        assert main._stalled_uploads == 1, "the abandoned thread still holds a worker"
+    finally:
+        hf.release.set()
+    time.sleep(0.2)
+    assert main._stalled_uploads == 0, "the slot comes back once the thread ends"
+
+
+def test_a_cancel_of_an_already_finished_attempt_counts_no_stall(monkeypatch, heartbeat):
+    # The thread may finish between the last poll and the cancel check; then
+    # nothing is left running and nothing may stay counted.
+    monkeypatch.setattr(main, "_UPLOAD_WATCHDOG_POLL_S", 0.01)
+    hf = _Hf(hang=True)  # returns after 0.5s
+    state = {"n": 0}
+
+    def cancelled():
+        # False for the pre-attempt check, True from the first poll tick on.
+        state["n"] += 1
+        return state["n"] > 1
+
+    with pytest.raises(main._CommandCancelled):
+        _upload(hf, cancelled=cancelled)
+    time.sleep(0.8)
+
+    assert main._stalled_uploads == 0
+
+
+def test_the_relay_command_reports_cancelled_when_cancelled_mid_upload(
+        tmp_path, monkeypatch, heartbeat):
+    from grabette.cancel import get_cancel_registry
+
+    monkeypatch.setattr(main, "_UPLOAD_STALL_TIMEOUT_S", 3600.0)
+    monkeypatch.setattr(main, "_UPLOAD_WATCHDOG_POLL_S", 0.01)
+    _make_episode(tmp_path, "ep1")
+    # The cancel lands while the attempt is in flight, as the fleet sends it.
+    hf = _Wedged(on_start=lambda: get_cancel_registry().cancel(["cmd1"]))
+    try:
+        res = _run_upload(tmp_path, ["ep1"], hf, monkeypatch)
+    finally:
+        hf.release.set()
+        get_cancel_registry().clear("cmd1")
+
+    assert res["status"] == "cancelled"
+    assert res["uploaded"] == []
+
+
 # --- 3. incomplete episodes are screened out BEFORE the upload ---------------
 
 class _Tm:

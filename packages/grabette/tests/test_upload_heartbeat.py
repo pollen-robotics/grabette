@@ -299,3 +299,93 @@ def test_the_real_increment_fields_still_exist():
                if not hasattr(hf_xet.PyTotalProgressUpdate, n)]
 
     assert not missing, f"hf_xet renamed {missing}"
+
+
+# --- the httpx hook: traffic that is never an upload must not count ------------
+# The failure this guards: a dashboard tab polls /api/hf-auth/status, i.e.
+# whoami, about once a minute. With every Hub call marking, that alone kept a
+# wedged upload's heartbeat under the 900s stall budget for hours, so the
+# watchdog never abandoned it.
+
+import httpx  # noqa: E402
+
+_WHOAMI = "https://huggingface.co/api/whoami-v2"
+_UPLOAD_CALLS = [
+    "https://huggingface.co/api/datasets/org/ds-raw/preupload/main",
+    "https://huggingface.co/api/datasets/org/ds-raw/commit/main",
+    "https://huggingface.co/datasets/org/ds-raw.git/info/lfs/objects/batch",
+    "https://huggingface.co/api/repos/create",
+    # LFS bytes go to a storage host, not huggingface.co: must still mark.
+    "https://cdn-lfs-us-1.hf.co/repos/ab/cd/upload?X-Amz-Signature=x",
+]
+
+
+def _stale_heartbeat(monkeypatch, age_s=1000.0):
+    monkeypatch.setattr(hf, "_last_activity", time.monotonic() - age_s)
+
+
+def test_a_whoami_request_does_not_mark(monkeypatch):
+    _stale_heartbeat(monkeypatch)
+
+    hf._mark_http_activity(httpx.Request("GET", _WHOAMI))
+
+    assert hf.hub_activity_age_s() >= 900
+
+
+def test_a_whoami_response_does_not_mark(monkeypatch):
+    _stale_heartbeat(monkeypatch)
+
+    hf._mark_http_activity(httpx.Response(200, request=httpx.Request("GET", _WHOAMI)))
+
+    assert hf.hub_activity_age_s() >= 900
+
+
+@pytest.mark.parametrize("url", _UPLOAD_CALLS)
+def test_upload_calls_mark(monkeypatch, url):
+    _stale_heartbeat(monkeypatch)
+
+    hf._mark_http_activity(httpx.Request("POST", url))
+
+    assert hf.hub_activity_age_s() < 1.0
+
+
+def test_an_unrecognised_event_marks_rather_than_going_silent(monkeypatch):
+    # Failing open only delays an abandonment; failing closed could kill a
+    # healthy upload.
+    _stale_heartbeat(monkeypatch)
+
+    hf._mark_http_activity(httpx.Response(200))  # no request attached
+
+    assert hf.hub_activity_age_s() < 1.0
+
+
+def test_a_polling_dashboard_no_longer_hides_a_wedged_upload(monkeypatch):
+    # End to end through a real httpx client with the hooks wired the way
+    # install_hub_timeouts wires them: an hour of once-a-minute whoami calls
+    # while the upload moves nothing must leave the heartbeat stale.
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})),
+        event_hooks={"request": [hf._mark_http_activity],
+                     "response": [hf._mark_http_activity]},
+    )
+    _stale_heartbeat(monkeypatch)
+
+    for _ in range(60):
+        client.get(_WHOAMI)
+
+    assert hf.hub_activity_age_s() >= 900
+
+
+def test_the_installed_hub_client_uses_the_filtering_hook(monkeypatch):
+    import huggingface_hub
+
+    captured = {}
+    monkeypatch.setattr(hf, "_client_factory_installed", False)
+    monkeypatch.setattr(huggingface_hub, "set_client_factory",
+                        lambda factory: captured.setdefault("factory", factory))
+
+    hf.install_hub_timeouts()
+    client = captured["factory"]()
+
+    assert hf._mark_http_activity in client.event_hooks["request"]
+    assert hf._mark_http_activity in client.event_hooks["response"]

@@ -394,11 +394,11 @@ class _UploadStalled(Exception):
     """An upload stopped making progress and was abandoned."""
 
 
-async def _await_upload(cf, dest: str, attempt: int) -> None:
-    """Wait for one upload, abandoning it only once it goes SILENT.
+async def _await_upload(cf, dest: str, attempt: int, is_cancelled=None) -> None:
+    """Wait for one upload, abandoning it only once it goes SILENT or is CANCELLED.
 
-    Never returns because time passed: the only thing that ends the wait short of
-    completion is the absence of Hub I/O for _UPLOAD_STALL_TIMEOUT_S. An upload
+    Never returns because time passed: short of completion, the wait ends only on
+    the absence of Hub I/O for _UPLOAD_STALL_TIMEOUT_S, or on a cancel. An upload
     that is still moving bytes — however slowly, however large the episode — keeps
     the heartbeat fresh and is never abandoned. That is the guarantee this
     function exists to provide.
@@ -408,6 +408,12 @@ async def _await_upload(cf, dest: str, attempt: int) -> None:
     here runs off the event loop for longer than a dict lookup: the polling only
     reads two values from grabette.hf. Raises _UploadStalled, or whatever the
     upload itself raised.
+
+    The operator's cancel is also checked on every tick. Without it, a cancel
+    sent during an attempt waited for that attempt to end, which for a wedged
+    attempt is never: the relay runs commands one at a time, so every command
+    queued behind it (the operator's relaunch included) waited too. Raises
+    _CommandCancelled then, abandoning the worker thread exactly as a stall does.
     """
     from grabette import hf as hf_module
 
@@ -426,6 +432,8 @@ async def _await_upload(cf, dest: str, attempt: int) -> None:
                 return
             except asyncio.TimeoutError:
                 pass  # just a poll tick, not a verdict
+            if is_cancelled is not None and is_cancelled():
+                raise _CommandCancelled
             # Asked every tick, not once up front. The heartbeat is installed
             # lazily by HuggingFaceClient._get_api — in the WORKER thread we are
             # waiting on — so on the process's first upload no source exists yet
@@ -450,7 +458,7 @@ async def _await_upload(cf, dest: str, attempt: int) -> None:
                     raise _UploadStalled(
                         f"no progress signal available and {elapsed / 3600:.1f}h "
                         f"elapsed (attempt {attempt}/{_UPLOAD_MAX_ATTEMPTS})")
-    except _UploadStalled:
+    except (_UploadStalled, _CommandCancelled):
         # Nothing will await `fut` again. Consume whatever the abandoned thread
         # eventually raises, or asyncio logs it as never retrieved — noise that
         # would land in the operator's journal long after the real error.
@@ -520,8 +528,17 @@ async def _upload_episode_batch(hf, batch: list[tuple], raw_repo: str, private: 
         cf = _get_upload_executor().submit(hf.upload_episodes, batch, raw_repo, private,
                                                  message)
         try:
-            await _await_upload(cf, dest, attempt)
+            await _await_upload(cf, dest, attempt, is_cancelled)
             return
+        except _CommandCancelled:
+            # Same bookkeeping as a stall, same order (see below): the thread
+            # cannot be interrupted, so it keeps its worker until it ends. If it
+            # already ended, the done callback runs inline and undoes the count.
+            stalled = _mark_stalled(1)
+            cf.add_done_callback(lambda _f: _mark_stalled(-1))
+            logger.warning("upload of %s cancelled mid-attempt; its thread is left "
+                           "to finish on its own (%d now stalled)", dest, stalled)
+            raise
         except _UploadStalled as e:
             last = e
             # Count the stall BEFORE registering the release, never after: a

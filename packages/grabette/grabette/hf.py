@@ -80,11 +80,20 @@ _client_factory_installed = False
 # wider. A device too slow to clear that bar could not have produced the episode.
 #
 # Read by app/main.py's upload watchdog. Deliberately process-wide rather than
-# per-upload: the callback is invoked from Rust threads, so there is nothing to
-# key it on. The consequence is that unrelated Hub traffic (a whoami, a SLAM push,
-# an abandoned upload thread that resumes) can refresh the heartbeat and delay an
-# abandonment. That is the harmless direction — every residual imprecision here
-# makes us wait LONGER, never kill an upload that was fine.
+# per-upload: the xet callback is invoked from Rust threads and huggingface_hub
+# pushes LFS files from its own thread_map workers, so neither can be keyed on
+# the thread that submitted the upload. The consequence is that unrelated Hub
+# traffic can refresh the heartbeat and delay an abandonment.
+#
+# Delaying is only harmless while the unrelated traffic is OCCASIONAL. Traffic
+# that recurs more often than the 900s stall budget delays the abandonment
+# forever, and the most common source of that is the auth check: any open
+# dashboard tab polls /api/hf-auth/status, which calls whoami, about once a
+# minute. Seen on a device whose first batch sat wedged for hours with the
+# watchdog never firing. whoami is therefore excluded by URL (see
+# _NOT_UPLOAD_ACTIVITY_PATHS): it is never part of an upload, so dropping it
+# cannot make a healthy upload look silent. What remains (a SLAM push, an
+# abandoned upload thread that resumes) is real transfer traffic and is rare.
 _activity_lock = threading.Lock()
 _last_activity = 0.0
 _heartbeat_sources: set[str] = set()
@@ -101,6 +110,12 @@ _XET_PROGRESS_ARG = "progress_updater"
 # transfer as a stall and abandon it — the exact failure this design exists to
 # prevent.
 _REQUIRED_SOURCES = frozenset({"xet", "httpx"})
+
+# Hub endpoints that are never part of an upload and must not refresh the
+# heartbeat. Matched as URL path prefixes. whoami is polled about once a minute
+# by any open dashboard (/api/hf-auth/status), which on its own is enough to
+# keep a wedged upload looking alive for ever.
+_NOT_UPLOAD_ACTIVITY_PATHS = ("/api/whoami",)
 
 
 def note_hub_activity() -> None:
@@ -136,6 +151,26 @@ def heartbeat_is_complete() -> bool:
 def _add_source(name: str) -> None:
     with _activity_lock:
         _heartbeat_sources.add(name)
+
+
+def _mark_http_activity(event) -> None:
+    """httpx request/response hook: mark the heartbeat unless the call is one
+    that never belongs to an upload (see _NOT_UPLOAD_ACTIVITY_PATHS).
+
+    Receives an httpx.Request from the request hook and an httpx.Response from
+    the response hook. Anything unrecognised is marked: failing open only
+    delays an abandonment, failing closed could abandon a healthy upload.
+    """
+    import httpx
+
+    try:
+        request = event.request if isinstance(event, httpx.Response) else event
+        path = request.url.path
+    except (AttributeError, RuntimeError):  # RuntimeError: Response without a Request
+        path = ""
+    if path.startswith(_NOT_UPLOAD_ACTIVITY_PATHS):
+        return
+    note_hub_activity()
 
 
 # Fields on hf_xet's total-progress payload that say how much moved since the
@@ -297,12 +332,9 @@ def install_hub_timeouts() -> None:
             # fires before a call that may then block for its whole read timeout,
             # so on its own it would let a 60s stall look like fresh activity for
             # those 60s. The pair brackets the call instead.
-            def _mark(_r) -> None:
-                note_hub_activity()
-
             set_client_factory(lambda: httpx.Client(
-                event_hooks={"request": [hf_request_event_hook, _mark],
-                             "response": [_mark]},
+                event_hooks={"request": [hf_request_event_hook, _mark_http_activity],
+                             "response": [_mark_http_activity]},
                 follow_redirects=True, timeout=timeout,
             ))
             _add_source("httpx")
