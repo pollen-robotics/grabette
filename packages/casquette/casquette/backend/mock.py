@@ -119,6 +119,13 @@ class MockBackend(Backend):
     def get_frame_jpeg(self) -> bytes | None:
         return self._generate_test_pattern()
 
+    def get_frame_gray(self):
+        """A blank frame (no cube in view); tests patch this for detections."""
+        if self._capturing:
+            return None
+        import numpy as np
+        return np.zeros((120, 160), np.uint8)
+
     @staticmethod
     def _generate_test_pattern() -> bytes:
         import struct
