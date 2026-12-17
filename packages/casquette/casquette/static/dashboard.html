@@ -681,6 +681,7 @@ function episodeStatus(ep) {
   if (!ep.camera_ok || !ep.has_video && !ep.saving || ep.frame_count === 0) return ["✗ camera", "badtxt"];
   if (ep.missing.some(f => f.startsWith("metadata.json"))) return ["✗ metadata", "badtxt"];
   if (!ep.has_imu || ep.imu_sample_count === 0) return ["✗ IMU", "badtxt"];
+  if (ep.video_ok === false) return ["✗ video sync", "badtxt"];
   if (ep.missing.length) return ["✗ missing " + ep.missing.join(", "), "badtxt"];
   if (ep.duration_seconds < MIN_SECONDS) return ["⚠ very short", "warntxt"];
   return ["✓ ok", "good"];
@@ -793,6 +794,7 @@ $("ep-check").onclick = async () => {
       return `<li>${missing ? '<span class="badtxt">✗</span>' : '<span class="good">✓</span>'} ${label} <span class="dimtxt mono">${f}</span></li>`;
     });
     if (!c.camera_ok) rows.push('<li><span class="badtxt">✗</span> The camera reported a failure during this recording.</li>');
+    if (c.video_ok === false) rows.push('<li><span class="badtxt">✗</span> The video frames could not be matched to their capture times: the video is likely out of sync.</li>');
     $("ep-checkcard").innerHTML = `<div class="checkcard"><b>${esc(fmtEpisode(ids[0]))}</b> — ${verdict}<ul>${rows.join("")}</ul></div>`;
   } catch (e) { msg("ep-msg", e.message, true); }
 };

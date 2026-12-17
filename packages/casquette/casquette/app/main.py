@@ -226,16 +226,29 @@ async def _handle_relay_command(cmd: dict) -> dict:
         private = bool(args.get("private", False))
         if not raw_repo or not role:
             return {"status": "error", "message": "raw_repo and role are required"}
+        from casquette.episode_check import missing_files
+
         tm = get_task_manager()
         hf = get_hf_client()
         uploaded, missing = [], []
+        incomplete: list[dict] = []
         present = []
         for eid in episode_ids:
             ep_dir = tm.episode_dir(eid)
             if not ep_dir.exists():
                 missing.append(eid)
                 continue
+            lacks = missing_files(ep_dir)
+            if lacks:
+                incomplete.append({"episode_id": eid, "role": role, "missing": lacks})
+                continue
             present.append((eid, ep_dir))
+
+        if not present and incomplete:
+            return {"status": "error", "role": role,
+                    "message": (f"none of this device's {len(incomplete)} "
+                                f"episode(s) can be converted"),
+                    "uploaded": uploaded, "missing": missing, "incomplete": incomplete}
 
         # Skip episodes already on the Hub (saves hashing). Best-effort.
         if present and not cancels.is_cancelled(cmd_id):
@@ -255,7 +268,8 @@ async def _handle_relay_command(cmd: dict) -> dict:
             message = f"batch {start // _UPLOAD_BATCH_EPISODES + 1}/{n_batches} ({role})"
             if cancels.is_cancelled(cmd_id):
                 return {"status": "cancelled", "role": role,
-                        "uploaded": uploaded, "missing": missing}
+                        "uploaded": uploaded, "missing": missing,
+                        "incomplete": incomplete}
             try:
                 await asyncio.to_thread(
                     hf.upload_episodes,
@@ -265,7 +279,8 @@ async def _handle_relay_command(cmd: dict) -> dict:
             except Exception as e:  # noqa: BLE001
                 if cancels.is_cancelled(cmd_id):
                     return {"status": "cancelled", "role": role,
-                            "uploaded": uploaded, "missing": missing}
+                            "uploaded": uploaded, "missing": missing,
+                            "incomplete": incomplete}
                 which = batch[0][0] if len(batch) == 1 else f"{batch[0][0]}…{batch[-1][0]}"
                 detail = _exc_text(e)
                 if _is_rate_limited(e):
@@ -274,11 +289,18 @@ async def _handle_relay_command(cmd: dict) -> dict:
                               f"Hub said: {detail}")
                 return {"status": "error",
                         "message": f"upload failed for {which}: {detail}",
-                        "uploaded": uploaded, "missing": missing, "role": role}
+                        "uploaded": uploaded, "missing": missing,
+                        "incomplete": incomplete, "role": role}
         if cancels.is_cancelled(cmd_id):
             return {"status": "cancelled", "role": role,
-                    "uploaded": uploaded, "missing": missing}
-        return {"status": "ok", "role": role, "uploaded": uploaded, "missing": missing}
+                    "uploaded": uploaded, "missing": missing,
+                    "incomplete": incomplete}
+        res = {"status": "ok", "role": role, "uploaded": uploaded,
+               "missing": missing, "incomplete": incomplete}
+        if incomplete:
+            res["message"] = (f"uploaded {len(uploaded)} episode(s); skipped "
+                              f"{len(incomplete)} that cannot be converted")
+        return res
 
     if daemon.state != DaemonState.RUNNING:
         return {"status": "error", "message": f"daemon not ready ({daemon.state.value})"}
@@ -461,8 +483,10 @@ async def lifespan(app: FastAPI):
 
         def _last_episode_report():
             """(episode id, issues) of the last take, once settled."""
+            from casquette.hardware.camera import VideoCapture
+
             d = get_daemon_instance()
-            if d is None or d.backend.is_capturing:
+            if d is None or d.backend.is_capturing or VideoCapture.mux_in_progress():
                 return None
             return tm.last_episode_issues()
 

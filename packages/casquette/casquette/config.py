@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     # Set to 0 to fall back to libcamera's auto-exposure (longer
     # exposures in dim scenes — visibly more motion blur).
     camera_exposure_us: int = 8000
+    camera_buffer_count: int = 10
 
     # IMU. imu_hz is the capture/poll target (BMI088 polls at it; the LSM6DSV16X
     # ignores it for pacing and runs its FIFO at 240 Hz). Override the probe list
