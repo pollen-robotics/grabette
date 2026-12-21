@@ -1374,9 +1374,38 @@ async def lifespan(app: FastAPI):
         relay_task = asyncio.create_task(relay.run(_handle_relay_command))
         logger.info("Relay started → %s (device: %s)", settings.relay_url, settings.device_id)
 
+    # Background staging upload (opt-in): new episodes go to the Hub between
+    # takes, so a fleet build later re-sends almost nothing. Its own process,
+    # frozen whenever a recording runs or is about to (see grabette/staging.py).
+    staging_task = None
+    if settings.staging_upload:
+        from grabette.app.routers.tasks import get_task_manager
+        from grabette.capture_scheduler import get_capture_scheduler
+        from grabette.episode_check import missing_files
+        from grabette.staging import StagingUploader
+
+        def _staging_should_pause() -> bool:
+            b = _daemon.backend
+            return bool(b.is_capturing or getattr(b, "is_starting", False)
+                        or getattr(b, "is_stopping", False) or b.is_finalizing
+                        or get_capture_scheduler().is_pending()
+                        # A fleet build or check: it uploads the same episodes,
+                        # and must not share the link with us.
+                        or _active_dataset_work)
+
+        staging = StagingUploader(get_task_manager().episodes_dir, settings.device_id,
+                                  should_pause=_staging_should_pause,
+                                  is_complete=lambda ep: not missing_files(ep))
+        staging_task = asyncio.create_task(staging.run())
+
     yield
 
     import contextlib
+    if staging_task is not None:
+        staging_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await staging_task
+
     if relay_task is not None:
         relay_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

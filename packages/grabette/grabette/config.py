@@ -151,6 +151,11 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
+    # Background "staging" upload (grabette/staging.py): push each new episode
+    # to a private per-device Hub repo between takes, frozen while recording, so
+    # a later dataset build re-sends almost nothing. Opt-in.
+    staging_upload: bool = False
+
     # Fleet relay
     relay_url: str = "https://pollen-robotics-grabette-fleet.hf.space"
     relay_enabled: bool = True
