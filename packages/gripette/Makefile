@@ -314,8 +314,9 @@ install-systemd: ensure-ble-only
 install-web:
 	@printf '%s\n' \
 	  '# Installed by gripette make install-web: lets the status page' \
-	  '# restart the gripette service and cleanly power off the device.' \
-	  '$(SERVICE_USER) ALL=(root) NOPASSWD: /usr/bin/systemctl restart gripette, /usr/bin/systemctl poweroff' \
+	  '# restart the gripette service, cleanly power off the device, and switch' \
+	  '# the server / USB-webcam mode (gripette-mode, where GripetteOS installed it).' \
+	  '$(SERVICE_USER) ALL=(root) NOPASSWD: /usr/bin/systemctl restart gripette, /usr/bin/systemctl poweroff, /usr/local/bin/gripette-mode server, /usr/local/bin/gripette-mode webcam' \
 	  | sudo tee /etc/sudoers.d/gripette-web.tmp >/dev/null
 	@sudo visudo -cf /etc/sudoers.d/gripette-web.tmp \
 	  || { echo "*** sudoers validation FAILED — not installing ***"; sudo rm -f /etc/sudoers.d/gripette-web.tmp; exit 1; }

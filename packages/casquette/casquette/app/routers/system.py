@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import platform
 import re
 import socket
@@ -18,6 +19,10 @@ router = APIRouter(prefix="/api/system", tags=["system"])
 # Exact command the sudoers drop-in (`make install-poweroff`) grants the service
 # user. The check, the rule and the dispatch must use this identical string.
 _POWEROFF_CMD = ("/usr/bin/systemctl", "poweroff")
+# USB webcam mode (`make install-webcam` installs the script and its grant).
+# Where the script is absent, the dashboard hides the switch.
+_WEBCAM_MODE_SCRIPT = "/usr/local/bin/casquette-mode"
+_WEBCAM_CMD = (_WEBCAM_MODE_SCRIPT, "webcam")
 
 # A runas list then the commands of one `sudo -l` entry: "(root) NOPASSWD: /x y".
 _SUDO_ENTRY_RE = re.compile(r"^\s*\(([^)]*)\)\s*(.*)$")
@@ -100,6 +105,7 @@ def system_info():
         if plugged is not None:
             info["battery_charging"] = plugged
 
+    info["webcam_mode_available"] = os.access(_WEBCAM_MODE_SCRIPT, os.X_OK)
     info["device_id"] = settings.device_id
     info["device_name"] = settings.device_name
     info["relay_url"] = settings.relay_url
@@ -187,6 +193,34 @@ async def system_shutdown():
     _pending_sudo.add(task)
     task.add_done_callback(_pending_sudo.discard)
     return {"status": "shutting_down"}
+
+
+@router.post("/webcam-mode")
+async def system_webcam_mode():
+    """Switch to USB webcam mode: this service (dashboard included) stops and
+    the Pi becomes a plain UVC webcam on its USB data port. Back with a reboot
+    or `sudo casquette-mode normal`. Refused, as a shutdown, while a recording
+    runs, is scheduled or is still being saved: stopping would lose it."""
+    from casquette.app.routers.tasks import is_busy
+    from casquette.hardware.camera import VideoCapture
+
+    if not os.access(_WEBCAM_MODE_SCRIPT, os.X_OK):
+        raise HTTPException(status_code=404,
+                            detail="Webcam mode not installed. Run 'make install-webcam' on the device.")
+    if is_busy():
+        raise HTTPException(status_code=409, detail="A recording is in progress or scheduled")
+    if VideoCapture.mux_in_progress():
+        raise HTTPException(status_code=409,
+                            detail="The last recording is still being saved, try again in a few seconds")
+    if not await _sudo_without_password(_WEBCAM_CMD):
+        raise HTTPException(
+            status_code=500,
+            detail="Switch not permitted. Run 'make install-webcam' on the device.",
+        )
+    task = asyncio.create_task(_sudo_after(_WEBCAM_CMD, 1.0))
+    _pending_sudo.add(task)
+    task.add_done_callback(_pending_sudo.discard)
+    return {"status": "switching"}
 
 
 @router.websocket("/logs/ws")

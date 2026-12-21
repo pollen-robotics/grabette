@@ -1,0 +1,20 @@
+# Webcam mode: feeds the UVC gadget function from the CSI camera (libcamera
+# camera 0). uvc-gadget only opens the camera while the PC streams, and
+# encodes MJPEG in software (libjpeg).
+[Unit]
+Description=Casquette - UVC webcam stream (uvc-gadget)
+PartOf=casquette-webcam.target
+Requires=casquette-usb-gadget.service
+After=casquette-usb-gadget.service casquette.service
+Conflicts=casquette.service
+
+[Service]
+Type=simple
+# The full-sensor 1296x972 mode casquette records in, for both sizes (for
+# 648x486 libcamera would otherwise pick the cropped 640x480 mode). Read by
+# our uvc-gadget patch, as the JPEG quality.
+Environment=UVC_SENSOR_SIZE=1296x972
+Environment=UVC_JPEG_QUALITY=70
+ExecStart=/usr/local/bin/uvc-gadget -c 0 casquette/functions/uvc.0
+Restart=always
+RestartSec=2

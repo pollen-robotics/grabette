@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -11,6 +12,7 @@ from pathlib import Path
 from casquette.backend.base import Backend
 from casquette.config import DEFAULT_IMU_CANDIDATES, settings
 from casquette.models import CaptureStatus, IMUSample, SensorState
+from casquette.output import _write_json_atomic as write_json_atomic
 from casquette.output import write_imu_json
 
 logger = logging.getLogger(__name__)
@@ -147,7 +149,8 @@ class RpiBackend(Backend):
         camera which recorded nothing last time works again."""
         from casquette.hardware.camera import VideoCapture
 
-        cam = VideoCapture(self._sync, fps=FPS, exposure_us=settings.camera_exposure_us)
+        cam = VideoCapture(self._sync, fps=FPS, exposure_us=settings.camera_exposure_us,
+                           buffer_count=settings.camera_buffer_count)
         try:
             cam.init_camera()
         except Exception as e:  # noqa: BLE001
@@ -270,7 +273,10 @@ class RpiBackend(Backend):
         imu_samples = self._imu.stop()
         t_phases["imu_stop"] = (time.monotonic() - _t) * 1000
         _t = time.monotonic()
-        frame_timestamps = self._camera.stop()
+        camera = self._camera
+        frame_timestamps = await asyncio.to_thread(camera.stop)
+        alignment = camera.timestamp_alignment
+        video_valid = camera.valid
         t_phases["camera_stop"] = (time.monotonic() - _t) * 1000
 
         # Fail LOUD on a wedged camera: 0 frames while the IMU kept running means
@@ -315,6 +321,7 @@ class RpiBackend(Backend):
             duration_seconds=duration,
             frame_count=len(frame_timestamps),
             imu_sample_count=len(imu_samples.accel),
+            valid=video_valid,
         )
 
         # Write output files
@@ -343,11 +350,16 @@ class RpiBackend(Backend):
                 "device_id": settings.device_id,
                 "wall_clock_start_utc": self._wall_clock_start,
                 "camera_ok": camera_ok,
+                "video_timestamp_alignment": alignment,
             }
+            if not video_valid:
+                meta["valid"] = False
             sync_meta = self.get_sync_metadata()
             if sync_meta:
                 meta["sync"] = sync_meta
-            (self._capture_session_dir / "metadata.json").write_text(json.dumps(meta, indent=2))
+            metadata_path = self._capture_session_dir / "metadata.json"
+            write_json_atomic(metadata_path, meta)
+            camera.finalize(metadata_path)
         t_phases["file_writes"] = (time.monotonic() - _t) * 1000
 
         self._sync.reset()

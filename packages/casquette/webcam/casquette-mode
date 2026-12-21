@@ -1,0 +1,41 @@
+#!/bin/sh
+# casquette-mode [normal|webcam]
+#
+# Switches the casquette between its two exclusive modes (both need the camera):
+#   normal  casquette.service: recording, IMU, dashboard, fleet (boot default)
+#   webcam  casquette-webcam.target: a plain USB webcam on the Pi's "USB" data
+#           port; casquette.service, and with it the dashboard, is stopped
+# With no argument, prints the current mode.
+#
+# Not persisted on purpose: casquette.service stays enabled, so a reboot always
+# comes back in normal mode. That is also the way back from webcam mode when
+# SSH is not at hand (the dashboard is down in webcam mode).
+#
+# Run as root. The dashboard's switch runs exactly `casquette-mode webcam`
+# through sudo (see `make install-webcam`).
+set -eu
+
+case "${1-}" in
+    "")
+        if systemctl is-active --quiet casquette-webcam.target; then
+            echo webcam
+        else
+            echo normal
+        fi
+        ;;
+    webcam)
+        # --no-block: when the dashboard runs this, it runs inside
+        # casquette.service, which this very switch stops. The job is queued
+        # in systemd before that, so it completes either way.
+        systemctl start --no-block casquette-webcam.target
+        ;;
+    normal)
+        # The webcam units carry Conflicts=casquette.service: starting it
+        # tears the whole webcam mode down, gadget unbind included.
+        systemctl start casquette.service
+        ;;
+    *)
+        echo "usage: $0 [normal|webcam]" >&2
+        exit 2
+        ;;
+esac

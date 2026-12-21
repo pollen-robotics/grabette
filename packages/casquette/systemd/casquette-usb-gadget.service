@@ -1,0 +1,13 @@
+# Webcam mode: binds the UVC gadget (see casquette-usb-gadget).
+# Stopping it unbinds the gadget, the PC sees the webcam unplugged.
+[Unit]
+Description=Casquette - USB gadget (UVC webcam)
+PartOf=casquette-webcam.target
+Conflicts=casquette.service
+After=casquette.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/casquette-usb-gadget up
+ExecStop=/usr/local/bin/casquette-usb-gadget down

@@ -35,7 +35,7 @@
   button { border:0; border-radius:8px; font:600 14px system-ui,sans-serif; cursor:pointer; padding:10px 18px; }
   button:disabled { opacity:.5; cursor:default; }
   #shutdown { background:#000; color:#fff; font-size:17px; padding:12px 20px; display:flex; align-items:center; gap:8px; }
-  #restart, #gopen, #gclose { background:#e5e7eb; color:var(--fg); }
+  #restart, #gopen, #gclose, #modebtn { background:#e5e7eb; color:var(--fg); }
   .btns { display:flex; gap:8px; flex-wrap:wrap; }
   #actionmsg { color:var(--dim); font-size:13px; margin-top:8px; min-height:1em; }
   details { margin-top:20px; }
@@ -103,9 +103,12 @@
         <button id="gopen">Open gripper</button>
         <button id="gclose">Close gripper</button>
         <button id="restart">Restart service</button>
+        <!-- Shown only where gripette-mode exists (GripetteOS). -->
+        <button id="modebtn" hidden></button>
       </div>
     </div>
     <div class="grid4">
+      <div class="kv"><b>Mode</b><span id="mode">—</span></div>
       <div class="kv"><b>State</b><span id="svc">—</span></div>
       <div class="kv"><b>Auto-restarts since boot</b><span id="nrestarts">—</span></div>
       <div class="kv"><b>gRPC uptime</b><span id="uptime">—</span></div>
@@ -122,6 +125,7 @@
 const $ = id => document.getElementById(id);
 const fmt = (v, suffix="") => v === null || v === undefined ? "—" : v + suffix;
 const deg = rad => (rad * 180 / Math.PI).toFixed(1) + "°";
+let mode = null;  // "server" | "webcam" | null (no gripette-mode), from /api/status
 
 function setBanner(cls, text) { const b = $("banner"); b.className = "pill " + cls; b.textContent = text; }
 function setText(id, text, cls="") { const el = $(id); el.textContent = text; el.className = cls; }
@@ -140,12 +144,23 @@ async function poll() {
     setBanner("bad", "Status page unreachable");
     return;
   }
+  // Server / USB-webcam mode (null where gripette-mode isn't installed).
+  // In webcam mode the gRPC service is stopped on purpose: not a failure,
+  // and its buttons have nothing to talk to.
+  mode = s.mode;
+  const usb = mode === "webcam";
+  $("modebtn").hidden = !mode;
+  $("modebtn").textContent = usb ? "Switch to server mode" : "Switch to USB webcam mode";
+  setText("mode", usb ? "USB webcam" : mode === "server" ? "Server (Wi-Fi)" : "—");
+  ["gopen", "gclose", "restart"].forEach(id => { $(id).disabled = usb; });
+
   // Missing systemd info (dev machine / manual run) doesn't block a green
   // banner — gRPC + camera are the real health signals.
   const svcOk = s.service.active_state === "active" || s.service.active_state == null;
   const camOk = s.camera.ok;
   const grpcOk = s.grpc.ok;
-  if (svcOk && grpcOk && camOk) setBanner("ok", "Gripette OK");
+  if (usb)          setBanner("ok", "USB webcam mode");
+  else if (svcOk && grpcOk && camOk) setBanner("ok", "Gripette OK");
   else if (!svcOk)  setBanner("bad", "Service " + (s.service.active_state || "unknown"));
   else if (!grpcOk) setBanner("bad", "Service up, gRPC unreachable");
   else              setBanner("bad", "Camera failure");
@@ -170,7 +185,7 @@ async function poll() {
     : (sys.disk_total_gb - sys.disk_free_gb).toFixed(1) + " / " + sys.disk_total_gb + " GB used");
 
   setText("svc", fmt(s.service.active_state) + " (" + fmt(s.service.sub_state) + ")",
-          svcOk ? "" : "badtxt");
+          svcOk || usb ? "" : "badtxt");
   setText("nrestarts", fmt(s.service.n_restarts));
   setText("uptime", uptime(s.grpc.uptime_s));
   setText("motors", s.motors.ok ? deg(s.motors.motor1) + " / " + deg(s.motors.motor2) : "—");
@@ -184,6 +199,10 @@ async function poll() {
 
 function refreshImage() {
   const img = $("cam");
+  if (mode === "webcam") {  // the camera belongs to the USB host
+    img.style.opacity = 0.25; $("camage").textContent = "(streaming over USB)";
+    return;
+  }
   const next = new Image();
   next.onload = () => { img.src = next.src; img.style.opacity = 1; $("camage").textContent = "(live)"; };
   // Dim the stale image on failure — a frozen frame must never look live.
@@ -224,6 +243,15 @@ $("gopen").onclick    = () => moveGripper("open");
 $("gclose").onclick   = () => moveGripper("close");
 $("restart").onclick  = () => action("/api/restart-service", "Restart the gripette service?", $("restart"));
 $("shutdown").onclick = () => action("/api/shutdown", "Shut down the gripette device?", $("shutdown"));
+$("modebtn").onclick  = () => {
+  const to = mode === "webcam" ? "server" : "webcam";
+  const msg = to === "webcam"
+    ? "Switch to USB webcam mode?\n\nThe gRPC service stops: the robot loses the gripper. "
+      + "Camera and motors move to the bulkhead USB (webcam + serial port)."
+    : "Switch to server mode?\n\nThe gRPC service starts and turns the motor torque on "
+      + "at the current position.";
+  action("/api/mode/" + to, msg, $("modebtn"));
+};
 
 // A hidden tab polls nothing: the page costs the Pi nothing while no one looks.
 function tick(fn) { return () => { if (!document.hidden) fn(); }; }

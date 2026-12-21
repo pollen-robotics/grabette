@@ -3,8 +3,9 @@
 Answers "is the gripette OK?" at a glance, laid out like the grabette
 dashboard's Overview: live camera view, 3D model following the motors,
 device and health cards, service state and journal tail — plus Restart-service
-and Power-off buttons (sudoers-gated, see `make install-web`), and Open/Close
-buttons that move the gripper through the same gRPC API.
+and Power-off buttons (sudoers-gated, see `make install-web`), Open/Close
+buttons that move the gripper through the same gRPC API, and on GripetteOS a
+server / USB-webcam mode switch (gripette-mode, sudoers-gated by the image).
 
 Design constraints (why this looks the way it does):
   - SEPARATE process from the gripette service: a UI bug can never take down
@@ -67,6 +68,11 @@ NETWORK_CACHE_S = 30.0
 # strings or the NOPASSWD match fails (same pattern as grabette).
 RESTART_CMD = ("/usr/bin/systemctl", "restart", "gripette")
 POWEROFF_CMD = ("/usr/bin/systemctl", "poweroff")
+# Server / USB-webcam mode switch: GripetteOS ships gripette-mode and the
+# matching sudoers grant. Where the script is absent, the dashboard hides the
+# switch.
+MODE_SCRIPT = "/usr/local/bin/gripette-mode"
+MODE_CMDS = {m: (MODE_SCRIPT, m) for m in ("server", "webcam")}
 
 
 # ---------------------------------------------------------------------------
@@ -235,7 +241,26 @@ def system_info() -> dict:
     return info
 
 
+def current_mode() -> str | None:
+    """'server' or 'webcam' as gripette-mode reports it; None without it."""
+    if not os.access(MODE_SCRIPT, os.X_OK):
+        return None
+    out = _run([MODE_SCRIPT])
+    return out.strip() if out else None
+
+
 def full_status() -> dict:
+    mode = current_mode()
+    if mode == "webcam":
+        # The gRPC service is stopped on purpose: camera and motors are on
+        # the USB. Not a failure, and no point probing the dead channel.
+        msg = "USB webcam mode: camera and motors are on the USB"
+        g = {"ok": False, "status": None, "uptime_s": None, "error": msg}
+        camera = {"ok": False, "error": msg, "age_s": None}
+        motors = {"ok": False, "motor1": None, "motor2": None, "error": msg}
+        return {"mode": mode, "service": service_status(), "grpc": g,
+                "motors": motors, "camera": camera, "system": system_info(),
+                "journal": journal_tail()}
     g = grpc_status()
     if g["ok"]:
         frame = get_frame()  # shares the cache with /api/frame.jpg polls
@@ -250,6 +275,7 @@ def full_status() -> dict:
                   "age_s": None}
         motors = {"ok": False, "motor1": None, "motor2": None, "error": g["error"]}
     return {
+        "mode": mode,
         "service": service_status(),
         "grpc": g,
         "motors": motors,
@@ -417,6 +443,12 @@ class Handler(BaseHTTPRequestHandler):
                 code, body = _sudo_action(POWEROFF_CMD, delay_s=1.0)
             elif self.path.startswith("/api/gripper/"):
                 code, body = move_gripper(self.path.removeprefix("/api/gripper/"))
+            elif self.path.startswith("/api/mode/"):
+                cmd = MODE_CMDS.get(self.path.removeprefix("/api/mode/"))
+                if cmd is None or current_mode() is None:
+                    code, body = 404, {"error": "not found"}
+                else:
+                    code, body = _sudo_action(cmd, delay_s=0.5)
             else:
                 code, body = 404, {"error": "not found"}
             self._send_json(code, body)
