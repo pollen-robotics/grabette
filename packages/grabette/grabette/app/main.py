@@ -569,6 +569,9 @@ _DATASET_WORK_KINDS = {"upload_episodes": "uploading", "process_dataset": "proce
 # flag so a lost entry can never wedge the device as permanently busy.
 _active_dataset_work: dict[str, str] = {}
 
+# The background staging uploader (grabette/staging.py), None unless enabled.
+_staging = None
+
 
 async def _handle_relay_command(cmd: dict) -> dict:
     """Relay entry point: record what this device is busy with, then dispatch.
@@ -922,6 +925,8 @@ async def _dispatch_relay_command(cmd: dict) -> dict:
         if incomplete:
             res["message"] = (f"uploaded {len(uploaded)} episode(s); skipped "
                               f"{len(incomplete)} that cannot be converted")
+        if _staging is not None:
+            _staging.note_build(raw_repo, uploaded)
         return res
 
     if ctype == "process_dataset":
@@ -1286,7 +1291,7 @@ async def _dispatch_relay_command(cmd: dict) -> dict:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _daemon, _button_listener
+    global _daemon, _button_listener, _staging
     import asyncio
 
     backend = _create_backend()
@@ -1393,10 +1398,10 @@ async def lifespan(app: FastAPI):
                         # and must not share the link with us.
                         or _active_dataset_work)
 
-        staging = StagingUploader(get_task_manager().episodes_dir, settings.device_id,
-                                  should_pause=_staging_should_pause,
-                                  is_complete=lambda ep: not missing_files(ep))
-        staging_task = asyncio.create_task(staging.run())
+        _staging = StagingUploader(get_task_manager().episodes_dir, settings.device_id,
+                                   should_pause=_staging_should_pause,
+                                   is_complete=lambda ep: not missing_files(ep))
+        staging_task = asyncio.create_task(_staging.run())
 
     yield
 

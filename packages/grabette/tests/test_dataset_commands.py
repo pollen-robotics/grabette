@@ -1015,3 +1015,22 @@ def test_a_repo_that_does_not_exist_yet_has_nothing_uploaded(tmp_path, monkeypat
     (tmp_path / "ep1" / "f").write_bytes(b"x")
 
     assert client.already_uploaded([(tmp_path / "ep1", "ep1/left")], "u/raw") == set()
+
+
+@pytest.mark.parametrize("episodes, noted", [
+    (["ep_ok", "ep_bad"], [("u/raw", ["ep_ok"])]),   # only what was uploaded
+    (["ep_bad"], []),                                 # the command failed
+])
+def test_the_staging_uploader_hears_of_a_completed_upload(tmp_path, monkeypatch, episodes, noted):
+    # It is what later lets those episodes leave the private staging repo.
+    _make_episode(tmp_path, "ep_ok")
+    _make_episode(tmp_path, "ep_bad", complete=False)
+    calls = []
+
+    class _Staging:
+        def note_build(self, raw_repo, episode_ids):
+            calls.append((raw_repo, list(episode_ids)))
+
+    monkeypatch.setattr(main, "_staging", _Staging())
+    _run_upload(tmp_path, episodes, _Hf(), monkeypatch)
+    assert calls == noted
