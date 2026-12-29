@@ -564,10 +564,29 @@ async def _upload_episode_batch(hf, batch: list[tuple], raw_repo: str, private: 
 # the physical button could start a recording on top of one.
 _DATASET_WORK_KINDS = {"upload_episodes": "uploading", "process_dataset": "processing"}
 
-# command id -> kind, for the commands currently executing. The relay's worker is
-# serial so this holds one entry at a time, but it is keyed by id rather than a
-# flag so a lost entry can never wedge the device as permanently busy.
+# command id -> kind, for the commands currently executing. Usually one entry
+# (process_dataset runs beside the relay worker, so a check can overlap an
+# upload), and keyed by id rather than a flag so a lost entry can never wedge
+# the device as permanently busy.
 _active_dataset_work: dict[str, str] = {}
+
+# Advertised to the fleet as a capability: this device runs a DATASET BUILD's
+# conversion (process_dataset without check_only) beside its relay worker and
+# does not count it as busy, so it can record while the Space converts. The
+# fleet keeps an older device held for the whole build, as before.
+CONVERT_BESIDE_CAPTURE = "convert_beside_capture"
+
+
+def _dataset_work_kind(cmd: dict) -> str | None:
+    """What a relay command makes this device busy with, or None.
+
+    A build's conversion only polls the Space over HTTP, so it does not stop a
+    recording. A trajectory check (check_only) still does: the operator is told
+    recording pauses until its verdict, and the device must hold that too."""
+    ctype = cmd.get("type") or ""
+    if ctype == "process_dataset" and not (cmd.get("args") or {}).get("check_only"):
+        return None
+    return _DATASET_WORK_KINDS.get(ctype)
 
 
 async def _handle_relay_command(cmd: dict) -> dict:
@@ -577,7 +596,7 @@ async def _handle_relay_command(cmd: dict) -> dict:
     from the dispatch: every command type that occupies the device is declared in
     one table, and the finally covers every early return in the handlers below.
     """
-    kind = _DATASET_WORK_KINDS.get(cmd.get("type") or "")
+    kind = _dataset_work_kind(cmd)
     if kind is None:
         return await _dispatch_relay_command(cmd)
     cmd_id = cmd.get("id") or ""
@@ -1353,7 +1372,7 @@ async def lifespan(app: FastAPI):
                           "delete_raw_repos",
                           "delete_episode", "edit_task", "delete_task",
                           "assign_episodes", "prepare_capture", "shutdown",
-                          "play_sound", "test_sound"],
+                          "play_sound", "test_sound", CONVERT_BESIDE_CAPTURE],
             hand=settings.hand,
             battery_provider=_pisugar_battery,  # reported via heartbeat for the fleet UI
             tasks_provider=get_task_manager().report_tasks,  # this device's tasks, sent on connect
