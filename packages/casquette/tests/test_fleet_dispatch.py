@@ -121,6 +121,18 @@ class _FakeHF:
             raise self._error
 
 
+def _saved_episode(tm, task_id, episode_id=None, meta=None):
+    import json
+
+    eid = tm.create_episode(task_id, episode_id=episode_id)
+    d = tm.episode_dir(eid)
+    for f in ("raw_video.mp4", "imu_data.json", "frame_timestamps.json"):
+        (d / f).write_text("x")
+    (d / "metadata.json").write_text(json.dumps(
+        meta or {"frame_count": 100, "imu_sample_count": 600}))
+    return eid
+
+
 async def _upload(tm, monkeypatch, hf, episode_ids):
     import casquette.fleet.hf as hfmod
 
@@ -132,7 +144,7 @@ async def _upload(tm, monkeypatch, hf, episode_ids):
 
 
 async def test_upload_episodes_uploads_present_flags_missing(daemon, tm, monkeypatch):
-    eid = tm.create_episode(tm.get_or_create_task("pick"))  # creates the dir
+    eid = _saved_episode(tm, tm.get_or_create_task("pick"))
     hf = _FakeHF()
 
     r = await _upload(tm, monkeypatch, hf, [eid, "20990101_000000"])
@@ -151,7 +163,7 @@ async def test_upload_episodes_share_a_commit_per_batch(daemon, tm, monkeypatch)
 
     monkeypatch.setattr(main, "_UPLOAD_BATCH_EPISODES", 2)
     task = tm.get_or_create_task("pick")
-    eids = [tm.create_episode(task, episode_id=f"2026010{i}_000000") for i in range(3)]
+    eids = [_saved_episode(tm, task, episode_id=f"2026010{i}_000000") for i in range(3)]
     hf = _FakeHF()
 
     r = await _upload(tm, monkeypatch, hf, eids)
@@ -163,7 +175,7 @@ async def test_upload_episodes_share_a_commit_per_batch(daemon, tm, monkeypatch)
 
 async def test_upload_episodes_already_on_the_hub_are_skipped(daemon, tm, monkeypatch):
     task = tm.get_or_create_task("pick")
-    eids = [tm.create_episode(task, episode_id=f"2026010{i}_000000") for i in range(2)]
+    eids = [_saved_episode(tm, task, episode_id=f"2026010{i}_000000") for i in range(2)]
     hf = _FakeHF(on_hub={f"{eids[0]}/casquette"})
 
     r = await _upload(tm, monkeypatch, hf, eids)
@@ -173,7 +185,7 @@ async def test_upload_episodes_already_on_the_hub_are_skipped(daemon, tm, monkey
 
 
 async def test_upload_episodes_failed_listing_uploads_everything(daemon, tm, monkeypatch):
-    eid = tm.create_episode(tm.get_or_create_task("pick"))
+    eid = _saved_episode(tm, tm.get_or_create_task("pick"))
     hf = _FakeHF(on_hub=ConnectionResetError("reset"))
 
     r = await _upload(tm, monkeypatch, hf, [eid])
@@ -187,13 +199,56 @@ async def test_upload_episodes_rate_limit_is_named(daemon, tm, monkeypatch):
     class _HubHTTPError(Exception):
         response = SimpleNamespace(status_code=429)
 
-    eid = tm.create_episode(tm.get_or_create_task("pick"))
+    eid = _saved_episode(tm, tm.get_or_create_task("pick"))
     hf = _FakeHF(fail_at=1, error=_HubHTTPError("429 Too Many Requests"))
 
     r = await _upload(tm, monkeypatch, hf, [eid])
 
     assert r["status"] == "error" and r["uploaded"] == []
     assert "rate limit" in r["message"] and "429 Too Many Requests" in r["message"]
+
+
+async def test_upload_skips_an_invalid_video_and_names_why(daemon, tm, monkeypatch):
+    task = tm.get_or_create_task("pick")
+    good = _saved_episode(tm, task, episode_id="20260101_000000")
+    bad = _saved_episode(tm, task, episode_id="20260102_000000", meta={
+        "frame_count": 100, "imu_sample_count": 600, "valid": False,
+        "video_timestamp_alignment": {"valid": False, "errors": ["x"]}})
+    hf = _FakeHF()
+
+    r = await _upload(tm, monkeypatch, hf, [good, bad])
+
+    assert r["status"] == "ok" and r["uploaded"] == [good]
+    assert r["incomplete"] == [{"episode_id": bad, "role": "casquette",
+                                "missing": ["valid video timestamps"]}]
+    assert "skipped 1" in r["message"]
+    assert hf.commits == [[f"{good}/casquette"]]
+
+
+async def test_upload_skips_a_video_still_being_saved(daemon, tm, monkeypatch):
+    from casquette.hardware.camera import VideoCapture
+
+    eid = _saved_episode(tm, tm.get_or_create_task("pick"))
+    d = tm.episode_dir(eid)
+    (d / "raw_video.mp4").unlink()
+    monkeypatch.setattr(VideoCapture, "_finalizing_dirs", {d.resolve()})
+
+    r = await _upload(tm, monkeypatch, _FakeHF(), [eid])
+
+    assert r["status"] == "error" and "can be converted" in r["message"]
+    assert r["incomplete"] == [{"episode_id": eid, "role": "casquette",
+                                "missing": ["raw_video.mp4"]}]
+
+
+async def test_upload_of_an_empty_episode_dir_is_refused(daemon, tm, monkeypatch):
+    eid = tm.create_episode(tm.get_or_create_task("pick"))
+    hf = _FakeHF()
+
+    r = await _upload(tm, monkeypatch, hf, [eid])
+
+    assert r["status"] == "error" and hf.commits == []
+    assert r["incomplete"][0]["missing"] == [
+        "metadata.json", "raw_video.mp4", "imu_data.json", "frame_timestamps.json"]
 
 
 def test_the_client_puts_a_whole_batch_in_one_commit(tmp_path, monkeypatch):

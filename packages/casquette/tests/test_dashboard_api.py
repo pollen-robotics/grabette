@@ -58,13 +58,44 @@ def test_tasks_list_reports_what_each_episode_lacks(client, tm):
     assert by_id["20261120_100200"]["complete"] is False
 
 
-def test_video_still_muxing_is_saving_not_missing(client, tm):
+def test_video_still_muxing_is_saving_not_missing(client, tm, monkeypatch):
+    from casquette.hardware.camera import VideoCapture
+
+    tid = tm.get_or_create_task("t")
+    _episode(tm, tid, "20261120_100000", files=("imu_data.json", "frame_timestamps.json"))
+    d = tm.episode_dir("20261120_100000")
+    (d / "raw_video.h264").write_text("x")
+    monkeypatch.setattr(VideoCapture, "_finalizing_dirs", {d.resolve()})
+    c = client.get("/api/episodes/20261120_100000/check").json()
+    assert c["saving"] is True
+    assert c["complete"] is False
+
+
+def test_a_leftover_h264_is_not_saving_forever(client, tm):
     tid = tm.get_or_create_task("t")
     _episode(tm, tid, "20261120_100000", files=("imu_data.json", "frame_timestamps.json"))
     (tm.episode_dir("20261120_100000") / "raw_video.h264").write_text("x")
     c = client.get("/api/episodes/20261120_100000/check").json()
-    assert c["saving"] is True
+    assert c["saving"] is False
+    assert c["missing"] == ["raw_video.mp4"]
+
+
+def test_an_invalid_video_is_not_complete(client, tm):
+    tid = tm.get_or_create_task("t")
+    _episode(tm, tid, "20261120_100000", meta={
+        "frame_count": 100, "imu_sample_count": 600, "valid": False,
+        "video_timestamp_alignment": {"valid": False}})
+    c = client.get("/api/episodes/20261120_100000/check").json()
+    assert c["video_ok"] is False
+    assert c["missing"] == []
     assert c["complete"] is False
+
+
+def test_an_episode_from_before_the_check_still_counts_as_complete(client, tm):
+    tid = tm.get_or_create_task("t")
+    _episode(tm, tid, "20261120_100000")
+    c = client.get("/api/episodes/20261120_100000/check").json()
+    assert c["video_ok"] is True and c["complete"] is True
 
 
 def test_episode_ids_cannot_leave_the_episodes_dir(client, tm):

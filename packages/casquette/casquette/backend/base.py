@@ -94,6 +94,12 @@ class Backend(ABC):
     @abstractmethod
     def get_frame_jpeg(self) -> bytes | None: ...
 
+    def get_frame_gray(self):
+        """One full-resolution single-channel uint8 frame (2-D numpy array) for
+        the ArUco check, or None when unavailable — always None during a capture.
+        Blocking: call it off the event loop."""
+        return None
+
     # Runtime camera controls — default to no-op so backends without
     # tunable exposure (e.g. MockBackend) don't have to implement them.
     def get_camera_exposure_us(self) -> int:

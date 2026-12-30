@@ -131,6 +131,13 @@ def test_a_take_without_frames_or_imu_samples_reports_them(tm):
     assert tm.last_episode_issues() == ("20261125_150000", ["camera", "imu"])
 
 
+def test_a_take_whose_video_failed_its_timestamp_check_reports_video_sync(tm):
+    _saved_take(tm, "20261125_150000", {
+        "frame_count": 300, "imu_sample_count": 2000, "valid": False,
+        "video_timestamp_alignment": {"valid": False}})
+    assert tm.last_episode_issues() == ("20261125_150000", ["video_sync"])
+
+
 def test_a_take_without_metadata_reports_it(tm):
     _saved_take(tm, "20261125_150000", None)
     assert tm.last_episode_issues() == ("20261125_150000", ["metadata"])

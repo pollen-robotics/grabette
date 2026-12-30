@@ -3,18 +3,18 @@
   "image_height": 972,
   "intrinsic_type": "FISHEYE",
   "intrinsics": {
-    "aspect_ratio": 0.9974064140442742,
-    "focal_length": 512.336215632677,
-    "principal_pt_x": 639.4547113545062,
-    "principal_pt_y": 495.85762143010663,
-    "radial_distortion_1": -0.0036315938261216887,
-    "radial_distortion_2": -0.006340515410813272,
-    "radial_distortion_3": -0.005022585622138357,
-    "radial_distortion_4": 0.002255799946569448,
+    "aspect_ratio": 0.9975368543127309,
+    "focal_length": 524.46145349567,
+    "principal_pt_x": 630.5114565845024,
+    "principal_pt_y": 494.25468404664787,
+    "radial_distortion_1": -0.025387951713902526,
+    "radial_distortion_2": 0.007233570124604974,
+    "radial_distortion_3": -0.009728990855610048,
+    "radial_distortion_4": 0.0024028922235459606,
     "skew": 0.0
   },
   "fps": 49.62,
-  "calibration_source": "OpenICC (full spline optimization)",
+  "calibration_source": "element-wise mean (fx, fy, cx, cy, k1..k4) of the 2026-12-10 per-device calibrations of rgrabette-v2 and lgrabette-v2 (cv2.fisheye.calibrate, ChArUco 7x10 25 mm, intrinsics_live)",
   "camera_reproj_error": 0.31874753391544464,
   "imu_camera_reproj_error": 7.244266583888487,
   "nr_calib_images": 29,
@@ -31,5 +31,5 @@
   },
   "time_offset_imu_to_cam": -0.17615498950452477,
   "gyro_bias": [0.00015996975557990202, 0.0009524907263527097, -0.0020606042040575644],
-  "_note": "Final calibration from OpenICC spline optimization. Euler angles XYZ: (116deg, 12deg, 5deg)"
+  "_note": "Default for a device without its own calibration. Intrinsics = mean of the two measured units (2026-12-10); every other field (IMU: t_i_c, q_i_c, time offset, gyro bias, camera_reproj_error, nr_calib_images, ...) is unchanged from the previous default (OpenICC spline optimization). Projection of the same ray, mean vs each unit, over the image: max 32.2 px (r) / 26.8 px (l), 16.3 px of it the principal-point spread (the previous default: 48.3 / 27.9 px). A per-device file is better."
 }

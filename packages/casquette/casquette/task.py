@@ -55,6 +55,7 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from casquette.config import settings
+from casquette.episode_check import video_aligned
 
 logger = logging.getLogger(__name__)
 
@@ -486,7 +487,7 @@ class TaskManager:
 
         Issues: "start_failed" (the capture never started — nothing recorded),
         "metadata" (no readable metadata.json), "camera" (0 video frames),
-        "imu" (0 IMU samples). Empty list = take saved fine. None when there is
+        "imu" (0 IMU samples), "video_sync". Empty list = take saved fine. None when there is
         no take to report (none yet, or the episode was since deleted).
         Call only once the take's files are written (i.e. not while capturing).
         """
@@ -513,6 +514,8 @@ class TaskManager:
             issues.append("camera")
         if not meta.get("imu_sample_count"):
             issues.append("imu")
+        if not video_aligned(meta):
+            issues.append("video_sync")
         return issues
 
     def revision(self) -> int:

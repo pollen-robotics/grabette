@@ -15,6 +15,7 @@ class CaptureStatus(BaseModel):
     duration_seconds: float = 0.0
     frame_count: int = 0
     imu_sample_count: int = 0
+    valid: bool = True
 
 
 class SensorState(BaseModel):

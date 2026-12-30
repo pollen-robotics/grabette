@@ -1,12 +1,13 @@
-"""Gate for the dcam depth move (2026-12-07, #42 D1): compare
-model_snapshot_after.json (2026-12-03 export) with model_snapshot_d1.json
-(2026-12-07-dcam-depth export). Exit 1 on any unexpected difference.
+"""Gate for the dcam depth move (#42 D1, corrected 2026-12-10): compare
+model_snapshot_after.json (2026-12-03 export) with model_snapshot_dcam_4p79.json
+(2026-12-10-dcam-depth export). Exit 1 on any unexpected difference.
+(model_snapshot_d1.json is the record of D1, 2026-12-07-dcam-depth, 13.240 mm.)
 
 Expected, and nothing else: every `<s>_dcam_left` / `<s>_dcam_right` frame (URDF
 link, MJCF site) of both hands, at every finger angle, moves by EXACTLY
--13.240 mm along its own z (old^-1 . new = Trans(0, 0, -0.013240), no
+-4.790 mm along its own z (old^-1 . new = Trans(0, 0, -0.004790), no
 rotation); in the frames.json payload the same two frames move the same way
-and T_camera_in_dcam_left = Trans(0, 0, +0.013240) . old. The rest (other
+and T_camera_in_dcam_left = Trans(0, 0, +0.004790) . old. The rest (other
 frames, bodies, tip gaps, masses, ranges, names) is identical.
 
 Usage: python tests/reference/dcam_depth_diff.py <packages/grabette dir>
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-DEPTH = 0.013240
+DEPTH = 0.004790
 TOL = 2e-9       # snapshots are rounded to 1e-9
 
 
@@ -36,7 +37,7 @@ def _is_dcam(name: str) -> bool:
 def main() -> int:
     ref = Path(sys.argv[1]) / "tests" / "reference"
     a = json.loads((ref / "model_snapshot_after.json").read_text())
-    b = json.loads((ref / "model_snapshot_d1.json").read_text())
+    b = json.loads((ref / "model_snapshot_dcam_4p79.json").read_text())
     bad, moved = [], 0
     for hand in ("right", "left"):
         A, B = a[hand], b[hand]

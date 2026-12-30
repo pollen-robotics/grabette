@@ -6,19 +6,17 @@ them, plays, checks, downloads and deletes episodes.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
+from casquette.episode_check import (VALID_VIDEO_TIMESTAMPS, is_saving, missing_files,
+                                     read_metadata)
 from casquette.task import get_task_manager
 
 router = APIRouter(tags=["tasks"])
-
-# What one recording leaves behind once it is fully saved.
-REQUIRED_FILES = ("metadata.json", "raw_video.mp4", "imu_data.json", "frame_timestamps.json")
 
 
 def _episode_dir(episode_id: str) -> Path:
@@ -50,20 +48,18 @@ def episode_check(ep_dir: Path) -> dict:
     `saving` while the video is still being muxed from its .h264 (a few seconds
     after a stop on the Pi Zero 2W): not a fault, just not finished.
     """
-    missing = [f for f in REQUIRED_FILES if not (ep_dir / f).exists()]
-    saving = "raw_video.mp4" in missing and any(ep_dir.glob("*.h264"))
-    camera_ok = True
-    meta_path = ep_dir / "metadata.json"
-    if meta_path.exists():
-        try:
-            camera_ok = json.loads(meta_path.read_text()).get("camera_ok", True) is not False
-        except (OSError, ValueError):
-            missing.append("metadata.json (unreadable)")
+    saving = is_saving(ep_dir)
+    missing = missing_files(ep_dir)
+    video_ok = VALID_VIDEO_TIMESTAMPS not in missing
+    missing = [m for m in missing if m != VALID_VIDEO_TIMESTAMPS]
+    meta = read_metadata(ep_dir) or {}
+    camera_ok = meta.get("camera_ok", True) is not False
     return {
         "missing": missing,
         "saving": saving,
         "camera_ok": camera_ok,
-        "complete": not missing and camera_ok,
+        "video_ok": video_ok,
+        "complete": not missing and camera_ok and video_ok and not saving,
     }
 
 
