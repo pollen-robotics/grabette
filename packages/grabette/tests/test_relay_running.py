@@ -160,3 +160,30 @@ def test_an_unknown_card_sends_nothing(monkeypatch):
     asyncio.run(go())
 
     assert "disk_free" not in session.beats[-1]
+
+
+def test_a_start_capture_is_not_held_up_by_a_running_conversion(monkeypatch):
+    # The relay worker runs commands one at a time. A conversion (minutes of
+    # Space polling) in that queue would delay a group start past its T0, so
+    # process_dataset runs beside the worker instead.
+    session = _Session([{"id": "conv", "type": "process_dataset", "args": {}},
+                        {"id": "start", "type": "start_capture", "args": {}}])
+    client = _client(monkeypatch, session)
+    release = asyncio.Event()
+
+    async def handler(cmd):
+        if cmd["type"] == "process_dataset":
+            await release.wait()
+        return {"status": "ok"}
+
+    async def go():
+        task = asyncio.create_task(client.run(handler))
+        try:
+            await _until(lambda: "start" in session.reports)
+            assert "conv" not in session.reports, "the conversion is still running"
+            release.set()
+            await _until(lambda: "conv" in session.reports)
+        finally:
+            task.cancel()
+
+    asyncio.run(go())
